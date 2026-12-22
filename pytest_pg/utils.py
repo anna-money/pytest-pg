@@ -7,6 +7,7 @@ import sys
 from typing import Any, Protocol
 
 import docker
+import docker.errors
 
 
 class IsReadyFunc(Protocol):
@@ -18,6 +19,7 @@ class IsReadyFunc(Protocol):
         database: str,
         user: str,
         password: str,
+        expected_cluster_name: str | None = None,
     ) -> bool: ...
 
 
@@ -26,12 +28,22 @@ def _try_get_is_postgres_ready_based_on_psycopg2() -> IsReadyFunc | None:
         # noinspection PyPackageRequirements
         import psycopg2
 
-        def _is_postgres_ready(**params: Any) -> bool:
+        def _is_postgres_ready(*, expected_cluster_name: str | None = None, **params: Any) -> bool:
             try:
-                with psycopg2.connect(**params, connect_timeout=5):
-                    return True
+                connection = psycopg2.connect(**params, connect_timeout=5)
             except psycopg2.OperationalError:
                 return False
+            try:
+                if expected_cluster_name is not None:
+                    with connection.cursor() as cursor:
+                        cursor.execute("SHOW cluster_name")
+                        row = cursor.fetchone()
+                        return bool(row and row[0] == expected_cluster_name)
+                return True
+            except psycopg2.Error:
+                return False
+            finally:
+                connection.close()
 
         return _is_postgres_ready
     except ImportError:
@@ -42,12 +54,15 @@ def _try_get_is_postgres_ready_based_on_psycopg3() -> IsReadyFunc | None:
     try:
         import psycopg  # pyright: ignore[reportMissingImports]
 
-        def _is_postgres_ready(**params: Any) -> bool:
+        def _is_postgres_ready(*, expected_cluster_name: str | None = None, **params: Any) -> bool:
             try:
                 params.pop("database")
-                with psycopg.connect(**params, connect_timeout=5):
+                with psycopg.connect(**params, connect_timeout=5) as connection:
+                    if expected_cluster_name is not None:
+                        row = connection.execute("SHOW cluster_name").fetchone()
+                        return bool(row and row[0] == expected_cluster_name)
                     return True
-            except psycopg.OperationalError:
+            except psycopg.Error:
                 return False
 
         return _is_postgres_ready
@@ -60,13 +75,18 @@ def _try_get_is_postgres_ready_based_on_asyncpg() -> IsReadyFunc | None:
         # noinspection PyPackageRequirements
         import asyncpg  # pyright: ignore[reportMissingImports]
 
-        def _is_postgres_ready(**params: Any) -> bool:
+        def _is_postgres_ready(*, expected_cluster_name: str | None = None, **params: Any) -> bool:
             async def _is_postgres_ready_async() -> bool:
                 try:
-                    connection = await asyncpg.connect(**params, timeout=5.0)
-                    await connection.close()
-                    return True
-                except (asyncpg.exceptions.PostgresError, OSError):
+                    connection = await asyncpg.connect(**params, timeout=5)
+                    try:
+                        if expected_cluster_name is not None:
+                            cluster_name = await connection.fetchval("SHOW cluster_name")
+                            return cluster_name == expected_cluster_name
+                        return True
+                    finally:
+                        await connection.close()
+                except (asyncpg.exceptions.PostgresError, OSError, asyncio.TimeoutError):
                     return False
 
             return asyncio.run(_is_postgres_ready_async())
@@ -78,8 +98,8 @@ def _try_get_is_postgres_ready_based_on_asyncpg() -> IsReadyFunc | None:
 
 
 def _get_dummy_is_postgresql_ready() -> IsReadyFunc:
-    def _is_postgres_ready(**_: Any) -> bool:
-        return True
+    def _is_postgres_ready(*, expected_cluster_name: str | None = None, **_: Any) -> bool:
+        return expected_cluster_name is None
 
     return _is_postgres_ready
 
@@ -103,12 +123,18 @@ def published_port(docker_client: docker.APIClient, container_id: str, container
 
 def container_ip(docker_client: docker.APIClient, container_id: str) -> str | None:
     """The container's bridge IP address, if Docker assigned one."""
-    network_settings = docker_client.inspect_container(container_id).get("NetworkSettings") or {}
+    network_settings = docker_client.inspect_container(container_id).get("NetworkSettings")
+    if not isinstance(network_settings, dict):
+        return None
     ip_address = network_settings.get("IPAddress")
     if isinstance(ip_address, str) and ip_address:
         return ip_address
-    networks = network_settings.get("Networks") or {}
+    networks = network_settings.get("Networks")
+    if not isinstance(networks, dict):
+        return None
     for network in networks.values():
+        if not isinstance(network, dict):
+            continue
         net_ip = network.get("IPAddress")
         if isinstance(net_ip, str) and net_ip:
             return net_ip
@@ -128,6 +154,7 @@ def resolve_endpoint(
     docker_host: str | None,
     docker_client: docker.APIClient,
     container_id: str,
+    expected_cluster_name: str,
     fallback_host: str,
     fallback_port: int,
     database: str,
@@ -137,10 +164,16 @@ def resolve_endpoint(
 ) -> tuple[str, int]:
     # Bridge container IPs are only directly routable from the host on Linux
     # (on macOS/Windows Docker runs inside a VM), and only for a local daemon.
-    if sys.platform != "linux" or (docker_host is not None and not docker_host.startswith("unix://")):
+    if sys.platform != "linux" or (
+        docker_host is not None and not docker_host.strip().startswith(("unix://", "http+unix://"))
+    ):
         return fallback_host, fallback_port
 
-    ip = container_ip(docker_client, container_id)
+    try:
+        ip = container_ip(docker_client, container_id)
+    except docker.errors.DockerException:
+        return fallback_host, fallback_port
+
     if (
         ip is not None
         and is_tcp_reachable(ip, container_port)
@@ -150,6 +183,7 @@ def resolve_endpoint(
             database=database,
             user=user,
             password=password,
+            expected_cluster_name=expected_cluster_name,
         )
     ):
         return ip, container_port

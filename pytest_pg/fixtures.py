@@ -27,7 +27,12 @@ class PG:
 
 
 @contextlib.contextmanager
-def run_pg(image: str, ready_timeout: float = 30.0) -> Generator[PG, None, None]:
+def run_pg(
+    image: str,
+    ready_timeout: float = 30.0,
+    *,
+    direct_container_ip: bool = True,
+) -> Generator[PG, None, None]:
     docker_host = resolve_docker_host()
     docker_client = docker.APIClient(base_url=docker_host, version="auto")
     try:
@@ -36,10 +41,11 @@ def run_pg(image: str, ready_timeout: float = 30.0) -> Generator[PG, None, None]
         docker_client.pull(image)
 
     postgresql_data_path = "/var/lib/postgresql/data"
+    container_name = f"pytest-pg-{uuid.uuid4()}"
 
     container = docker_client.create_container(
         image=image,
-        name=f"pytest-pg-{uuid.uuid4()}",
+        name=container_name,
         ports=[PG_PORT],
         detach=True,
         host_config=docker_client.create_host_config(
@@ -55,7 +61,10 @@ def run_pg(image: str, ready_timeout: float = 30.0) -> Generator[PG, None, None]
             "PGDATA": postgresql_data_path,
             "POSTGRES_INITDB_ARGS": "--no-sync",
         },
-        command="-c fsync=off -c full_page_writes=off -c synchronous_commit=off -c bgwriter_lru_maxpages=0 -c jit=off",
+        command=(
+            "-c fsync=off -c full_page_writes=off -c synchronous_commit=off "
+            f"-c bgwriter_lru_maxpages=0 -c jit=off -c cluster_name={container_name}"
+        ),
     )
 
     try:
@@ -79,17 +88,21 @@ def run_pg(image: str, ready_timeout: float = 30.0) -> Generator[PG, None, None]
             container_logs = docker_client.logs(container["Id"]).decode()
             pytest.fail(f"Failed to start postgres using {image} in {ready_timeout} seconds: {container_logs}")
 
-        host, target_port = resolve_endpoint(
-            docker_host=docker_host,
-            docker_client=docker_client,
-            container_id=container["Id"],
-            fallback_host=LOCALHOST,
-            fallback_port=port,
-            database=DEFAULT_PG_DATABASE,
-            user=DEFAULT_PG_USER,
-            password=DEFAULT_PG_PASSWORD,
-            container_port=PG_PORT,
-        )
+        if direct_container_ip:
+            host, target_port = resolve_endpoint(
+                docker_host=docker_host,
+                docker_client=docker_client,
+                container_id=container["Id"],
+                expected_cluster_name=container_name,
+                fallback_host=LOCALHOST,
+                fallback_port=port,
+                database=DEFAULT_PG_DATABASE,
+                user=DEFAULT_PG_USER,
+                password=DEFAULT_PG_PASSWORD,
+                container_port=PG_PORT,
+            )
+        else:
+            host, target_port = LOCALHOST, port
 
         yield PG(
             host=host,
@@ -106,35 +119,53 @@ def run_pg(image: str, ready_timeout: float = 30.0) -> Generator[PG, None, None]
 
 @pytest.fixture(scope="session")
 def pg(pytestconfig: pytest.Config) -> Generator[PG, None, None]:
-    with run_pg(resolve_image(str(pytestconfig.getini("pg_docker_image_name")), "latest")) as pg:
+    with run_pg(
+        resolve_image(str(pytestconfig.getini("pg_docker_image_name")), "latest"),
+        direct_container_ip=bool(pytestconfig.getini("pg_direct_container_ip")),
+    ) as pg:
         yield pg
 
 
 @pytest.fixture(scope="session")
 def pg_14(pytestconfig: pytest.Config) -> Generator[PG, None, None]:
-    with run_pg(resolve_image(str(pytestconfig.getini("pg_docker_image_name")), "14")) as pg:
+    with run_pg(
+        resolve_image(str(pytestconfig.getini("pg_docker_image_name")), "14"),
+        direct_container_ip=bool(pytestconfig.getini("pg_direct_container_ip")),
+    ) as pg:
         yield pg
 
 
 @pytest.fixture(scope="session")
 def pg_15(pytestconfig: pytest.Config) -> Generator[PG, None, None]:
-    with run_pg(resolve_image(str(pytestconfig.getini("pg_docker_image_name")), "15")) as pg:
+    with run_pg(
+        resolve_image(str(pytestconfig.getini("pg_docker_image_name")), "15"),
+        direct_container_ip=bool(pytestconfig.getini("pg_direct_container_ip")),
+    ) as pg:
         yield pg
 
 
 @pytest.fixture(scope="session")
 def pg_16(pytestconfig: pytest.Config) -> Generator[PG, None, None]:
-    with run_pg(resolve_image(str(pytestconfig.getini("pg_docker_image_name")), "16")) as pg:
+    with run_pg(
+        resolve_image(str(pytestconfig.getini("pg_docker_image_name")), "16"),
+        direct_container_ip=bool(pytestconfig.getini("pg_direct_container_ip")),
+    ) as pg:
         yield pg
 
 
 @pytest.fixture(scope="session")
 def pg_17(pytestconfig: pytest.Config) -> Generator[PG, None, None]:
-    with run_pg(resolve_image(str(pytestconfig.getini("pg_docker_image_name")), "17")) as pg:
+    with run_pg(
+        resolve_image(str(pytestconfig.getini("pg_docker_image_name")), "17"),
+        direct_container_ip=bool(pytestconfig.getini("pg_direct_container_ip")),
+    ) as pg:
         yield pg
 
 
 @pytest.fixture(scope="session")
 def pg_18(pytestconfig: pytest.Config) -> Generator[PG, None, None]:
-    with run_pg(resolve_image(str(pytestconfig.getini("pg_docker_image_name")), "18")) as pg:
+    with run_pg(
+        resolve_image(str(pytestconfig.getini("pg_docker_image_name")), "18"),
+        direct_container_ip=bool(pytestconfig.getini("pg_direct_container_ip")),
+    ) as pg:
         yield pg
