@@ -31,19 +31,17 @@ def _try_get_is_postgres_ready_based_on_psycopg2() -> IsReadyFunc | None:
         def _is_postgres_ready(*, expected_cluster_name: str | None = None, **params: Any) -> bool:
             try:
                 connection = psycopg2.connect(**params, connect_timeout=5)
-            except psycopg2.OperationalError:
-                return False
-            try:
-                if expected_cluster_name is not None:
-                    with connection.cursor() as cursor:
-                        cursor.execute("SHOW cluster_name")
-                        row = cursor.fetchone()
-                        return bool(row and row[0] == expected_cluster_name)
-                return True
+                try:
+                    if expected_cluster_name is not None:
+                        with connection.cursor() as cursor:
+                            cursor.execute("SHOW cluster_name")
+                            row = cursor.fetchone()
+                            return bool(row and row[0] == expected_cluster_name)
+                    return True
+                finally:
+                    connection.close()
             except psycopg2.Error:
                 return False
-            finally:
-                connection.close()
 
         return _is_postgres_ready
     except ImportError:
@@ -56,7 +54,7 @@ def _try_get_is_postgres_ready_based_on_psycopg3() -> IsReadyFunc | None:
 
         def _is_postgres_ready(*, expected_cluster_name: str | None = None, **params: Any) -> bool:
             try:
-                params.pop("database")
+                params["dbname"] = params.pop("database")
                 with psycopg.connect(**params, connect_timeout=5) as connection:
                     if expected_cluster_name is not None:
                         row = connection.execute("SHOW cluster_name").fetchone()
@@ -78,15 +76,21 @@ def _try_get_is_postgres_ready_based_on_asyncpg() -> IsReadyFunc | None:
         def _is_postgres_ready(*, expected_cluster_name: str | None = None, **params: Any) -> bool:
             async def _is_postgres_ready_async() -> bool:
                 try:
-                    connection = await asyncpg.connect(**params, timeout=5)
+                    connection = await asyncpg.connect(**params, timeout=5, command_timeout=5)
                     try:
                         if expected_cluster_name is not None:
                             cluster_name = await connection.fetchval("SHOW cluster_name")
                             return cluster_name == expected_cluster_name
                         return True
                     finally:
-                        await connection.close()
-                except (asyncpg.exceptions.PostgresError, OSError, asyncio.TimeoutError):
+                        await connection.close(timeout=5)
+                except (
+                    asyncpg.exceptions.PostgresError,
+                    asyncpg.exceptions.InterfaceError,
+                    asyncpg.exceptions.InternalClientError,
+                    OSError,
+                    asyncio.TimeoutError,
+                ):
                     return False
 
             return asyncio.run(_is_postgres_ready_async())
@@ -165,13 +169,13 @@ def resolve_endpoint(
     # Bridge container IPs are only directly routable from the host on Linux
     # (on macOS/Windows Docker runs inside a VM), and only for a local daemon.
     if sys.platform != "linux" or (
-        docker_host is not None and not docker_host.strip().startswith(("unix://", "http+unix://"))
+        docker_host is not None and not docker_host.strip().lower().startswith(("unix://", "http+unix://"))
     ):
         return fallback_host, fallback_port
 
     try:
         ip = container_ip(docker_client, container_id)
-    except docker.errors.DockerException:
+    except (docker.errors.DockerException, OSError):
         return fallback_host, fallback_port
 
     if (
