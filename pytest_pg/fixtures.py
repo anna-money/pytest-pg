@@ -8,9 +8,10 @@ import docker
 import docker.errors
 import pytest
 
-from .utils import is_pg_ready, published_port, resolve_docker_host, resolve_image
+from .utils import is_pg_ready, published_port, resolve_docker_host, resolve_endpoint, resolve_image
 
 LOCALHOST = "127.0.0.1"
+PG_PORT = 5432
 DEFAULT_PG_USER = "postgres"
 DEFAULT_PG_PASSWORD = "mysecretpassword"
 DEFAULT_PG_DATABASE = "postgres"
@@ -27,7 +28,8 @@ class PG:
 
 @contextlib.contextmanager
 def run_pg(image: str, ready_timeout: float = 30.0) -> Generator[PG, None, None]:
-    docker_client = docker.APIClient(base_url=resolve_docker_host(), version="auto")
+    docker_host = resolve_docker_host()
+    docker_client = docker.APIClient(base_url=docker_host, version="auto")
     try:
         docker_client.inspect_image(image)
     except docker.errors.ImageNotFound:
@@ -38,14 +40,14 @@ def run_pg(image: str, ready_timeout: float = 30.0) -> Generator[PG, None, None]
     container = docker_client.create_container(
         image=image,
         name=f"pytest-pg-{uuid.uuid4()}",
-        ports=[5432],
+        ports=[PG_PORT],
         detach=True,
         host_config=docker_client.create_host_config(
             # No port of our own choosing: Docker picks one and binds it in the same breath. Choosing
             # it here would mean naming a port that is free *now* and asking Docker to take it a
             # moment later — and under `pytest -n auto` the moment is long enough for another worker
             # to be handed the same number, which fails the start with "address already in use".
-            port_bindings={5432: (LOCALHOST, None)},
+            port_bindings={PG_PORT: (LOCALHOST, None)},
             tmpfs=[postgresql_data_path],
         ),
         environment={
@@ -58,7 +60,7 @@ def run_pg(image: str, ready_timeout: float = 30.0) -> Generator[PG, None, None]
 
     try:
         docker_client.start(container=container["Id"])
-        port = published_port(docker_client, container["Id"])
+        port = published_port(docker_client, container["Id"], PG_PORT)
 
         started_at = time.monotonic()
 
@@ -77,9 +79,21 @@ def run_pg(image: str, ready_timeout: float = 30.0) -> Generator[PG, None, None]
             container_logs = docker_client.logs(container["Id"]).decode()
             pytest.fail(f"Failed to start postgres using {image} in {ready_timeout} seconds: {container_logs}")
 
+        host, target_port = resolve_endpoint(
+            docker_host=docker_host,
+            docker_client=docker_client,
+            container_id=container["Id"],
+            fallback_host=LOCALHOST,
+            fallback_port=port,
+            database=DEFAULT_PG_DATABASE,
+            user=DEFAULT_PG_USER,
+            password=DEFAULT_PG_PASSWORD,
+            container_port=PG_PORT,
+        )
+
         yield PG(
-            host=LOCALHOST,
-            port=port,
+            host=host,
+            port=target_port,
             user=DEFAULT_PG_USER,
             password=DEFAULT_PG_PASSWORD,
             database=DEFAULT_PG_DATABASE,

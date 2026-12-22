@@ -1,7 +1,9 @@
 import asyncio
 import os
 import shutil
+import socket
 import subprocess
+import sys
 from typing import Any, Protocol
 
 import docker
@@ -97,6 +99,62 @@ def published_port(docker_client: docker.APIClient, container_id: str, container
     if not bindings:
         raise RuntimeError(f"Container {container_id} published no host port for {container_port}/tcp")
     return int(bindings[0]["HostPort"])
+
+
+def container_ip(docker_client: docker.APIClient, container_id: str) -> str | None:
+    """The container's bridge IP address, if Docker assigned one."""
+    network_settings = docker_client.inspect_container(container_id).get("NetworkSettings") or {}
+    ip_address = network_settings.get("IPAddress")
+    if isinstance(ip_address, str) and ip_address:
+        return ip_address
+    networks = network_settings.get("Networks") or {}
+    for network in networks.values():
+        net_ip = network.get("IPAddress")
+        if isinstance(net_ip, str) and net_ip:
+            return net_ip
+    return None
+
+
+def is_tcp_reachable(host: str, port: int, timeout: float = 0.1) -> bool:
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def resolve_endpoint(
+    *,
+    docker_host: str | None,
+    docker_client: docker.APIClient,
+    container_id: str,
+    fallback_host: str,
+    fallback_port: int,
+    database: str,
+    user: str,
+    password: str,
+    container_port: int = 5432,
+) -> tuple[str, int]:
+    # Bridge container IPs are only directly routable from the host on Linux
+    # (on macOS/Windows Docker runs inside a VM), and only for a local daemon.
+    if sys.platform != "linux" or (docker_host is not None and not docker_host.startswith("unix://")):
+        return fallback_host, fallback_port
+
+    ip = container_ip(docker_client, container_id)
+    if (
+        ip is not None
+        and is_tcp_reachable(ip, container_port)
+        and is_pg_ready(
+            host=ip,
+            port=container_port,
+            database=database,
+            user=user,
+            password=password,
+        )
+    ):
+        return ip, container_port
+
+    return fallback_host, fallback_port
 
 
 def resolve_docker_host() -> str | None:

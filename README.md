@@ -14,7 +14,8 @@ To speed up tests, pytest-pg does the following tweaks:
 3. synchronous_commit=off
 4. jit=off
 5. bgwriter_lru_maxpages=0
-6. data directory is mounted to a tmpfs 
+6. data directory is mounted to a tmpfs
+7. on Linux, connects directly to the container IP when reachable (bypassing `docker-proxy` overhead), falling back to `127.0.0.1`
 
 
 # How to use?
