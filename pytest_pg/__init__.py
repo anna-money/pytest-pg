@@ -2,6 +2,7 @@ from importlib.metadata import version as _get_version
 
 import pytest
 
+from . import settings
 from .fixtures import PG, pg, pg_14, pg_15, pg_16, pg_17, pg_18, run_pg
 
 __all__: tuple[str, ...] = (
@@ -24,3 +25,15 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         help="Base PostgreSQL image (registry and name, without tag); the version tag is appended.",
         default="postgres",
     )
+    parser.addini(
+        "pg_direct_connection",
+        type="bool",
+        help="Where 127.0.0.1 is slow (colima, WSL 2), connect to PostgreSQL past the port forwarding.",
+        default=True,
+    )
+
+
+# First, so that a project calling `run_pg` in its own `pytest_configure` gets the option too.
+@pytest.hookimpl(tryfirst=True)
+def pytest_configure(config: pytest.Config) -> None:
+    settings.direct_connection = bool(config.getini("pg_direct_connection"))

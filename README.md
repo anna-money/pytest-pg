@@ -14,7 +14,8 @@ To speed up tests, pytest-pg does the following tweaks:
 3. synchronous_commit=off
 4. jit=off
 5. bgwriter_lru_maxpages=0
-6. data directory is mounted to a tmpfs 
+6. data directory is mounted to a tmpfs
+7. where the usual `127.0.0.1` is slow, connects around it, see [Faster connections](#faster-connections)
 
 
 # How to use?
@@ -96,3 +97,34 @@ versions often omit `latest`; if yours does, use a versioned `pg_NN` fixture ins
 [tool.pytest.ini_options]
 pg_docker_image_name = "eu.gcr.io/anna-money/postgres"
 ```
+
+
+# Faster connections
+
+A query to a port published on `127.0.0.1` passes through extra processes on its way to PostgreSQL. In
+some setups they take longer than the query itself, so `PG.host` and `PG.port` point past them:
+
+| Where | Connects to |
+|---|---|
+| macOS with colima and `network.address: true` | the address of the colima VM |
+| WSL 2 | the container's own address |
+| everywhere else | `127.0.0.1` |
+
+This is on by default. `pytest-pg` first checks that the address answers and belongs to the
+container it has just started, and uses `127.0.0.1` when it does not. The check needs asyncpg, psycopg2
+or psycopg3 to be installed.
+
+To turn this on in colima, set `network.address: true` in the profile's `colima.yaml` (`colima start --edit`)
+and restart it. macOS also has to let your terminal or IDE into the local network: System Settings →
+Privacy & Security → Local Network. Run pytest with `--log-cli-level=INFO` to see the URL of the database.
+
+Use `PG.host` and `PG.port` together: a proxy or a port of your own on `127.0.0.1` is not at `PG.host`.
+
+To always connect to `127.0.0.1`, for example with `pytest-socket`, turn it off for the project:
+
+```toml
+[tool.pytest.ini_options]
+pg_direct_connection = false
+```
+
+or only on your machine: `export PYTEST_ADDOPTS="-o pg_direct_connection=false"`.
