@@ -1,4 +1,5 @@
 import asyncio
+import dataclasses
 import pathlib
 import subprocess
 import sys
@@ -11,8 +12,6 @@ import asyncpg.exceptions
 import docker.errors
 import pytest
 
-import pytest_pg
-from pytest_pg import settings
 from pytest_pg.fixtures import (
     DEFAULT_PG_DATABASE,
     DEFAULT_PG_USER,
@@ -934,34 +933,28 @@ def test_run_pg_starts_again_without_a_vm_address_docker_cannot_bind() -> None:
     assert client.remove_container.call_args_list[1:] == [mock.call("cid-2", v=True, force=True)]
 
 
-def test_direct_connection_is_on_by_default() -> None:
-    parser = mock.Mock()
-    pytest_pg.pytest_addoption(parser)
-
-    options = {call.args[0]: call.kwargs for call in parser.addini.call_args_list}
-    assert options["pg_direct_connection"]["type"] == "bool"
-    assert options["pg_direct_connection"]["default"] is True
-
-
-@pytest.mark.parametrize("value", [True, False])
-def test_pytest_configure_reads_direct_connection(monkeypatch: pytest.MonkeyPatch, value: bool) -> None:
-    monkeypatch.setattr(settings, "direct_connection", not value)
-    config = mock.Mock()
-    config.getini.side_effect = {"pg_direct_connection": value}.__getitem__
-
-    pytest_pg.pytest_configure(config)
-
-    assert settings.direct_connection is value
+def test_run_pg_connects_through_the_colima_vm() -> None:
+    vm_address = colima_vm_address(resolve_docker_host())
+    if vm_address is None:
+        pytest.skip("needs colima with `network.address: true`")
+    with run_pg("postgres:17") as pg:
+        assert pg.host == vm_address
+        assert is_pg_ready(**dataclasses.asdict(pg))
 
 
-def test_direct_connection_is_read_before_the_hooks_of_the_project(pytester: pytest.Pytester) -> None:
-    pytester.makeini("[pytest]\npg_direct_connection = false")
-    pytester.makeconftest("""
-        from pytest_pg import settings
+@pytest.mark.skipif(sys.platform != "linux", reason="needs a second loopback address")
+def test_run_pg_connects_through_a_second_address() -> None:
+    # Stands in for the address of a colima VM, which CI does not have.
+    with mock.patch("pytest_pg.fixtures.colima_vm_address", return_value="127.0.0.2"), run_pg("postgres:17") as pg:
+        assert pg.host == "127.0.0.2"
+        assert is_pg_ready(**dataclasses.asdict(pg))
 
-        def pytest_configure(config):
-            assert settings.direct_connection is False
-    """)
-    pytester.makepyfile("def test_nothing(): pass")
 
-    pytester.runpytest_subprocess().assert_outcomes(passed=1)
+def test_run_pg_falls_back_when_docker_cannot_bind_the_vm_address() -> None:
+    unassigned_address = "192.0.2.1"
+    with (
+        mock.patch("pytest_pg.fixtures.colima_vm_address", return_value=unassigned_address),
+        run_pg("postgres:17") as pg,
+    ):
+        assert pg.host == LOCALHOST
+        assert is_pg_ready(**dataclasses.asdict(pg))

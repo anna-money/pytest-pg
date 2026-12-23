@@ -1,6 +1,7 @@
 import asyncio
 import dataclasses
 import logging
+import pathlib
 import sys
 from typing import Any
 from unittest import mock
@@ -9,8 +10,9 @@ import asyncpg
 import pytest
 
 import pytest_pg
-from pytest_pg import settings
-from pytest_pg.utils import colima_vm_address, resolve_docker_host, resolve_image
+
+HOME = str(pathlib.Path.home())
+WSL_KERNEL = "6.6.87.2-microsoft-standard-WSL2"
 
 
 async def _connect(pg: pytest_pg.PG) -> Any:
@@ -65,61 +67,42 @@ def test_pg_18(pg_18: pytest_pg.PG) -> None:
     _assert_pg_connects(pg_18)
 
 
+def test_every_container_has_its_own_password(pg_17: pytest_pg.PG, pg_18: pytest_pg.PG) -> None:
+    assert pg_17.password != pg_18.password
+
+
+def test_run_pg_logs_the_url_of_the_database(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO)
+    with pytest_pg.run_pg("postgres:17") as pg:
+        assert f"postgresql://{pg.user}:{pg.password}@{pg.host}:{pg.port}/{pg.database}" in caplog.text
+
+
 @pytest.mark.skipif(sys.platform != "linux", reason="container addresses are reachable only on Linux")
-def test_run_pg_connects_past_docker_proxy_under_wsl(pytestconfig: pytest.Config) -> None:
-    image = resolve_image(str(pytestconfig.getini("pg_docker_image_name")), "17")
-    with mock.patch("pytest_pg.utils.is_wsl", return_value=True), pytest_pg.run_pg(image) as pg:
+def test_run_pg_connects_past_docker_proxy_under_wsl() -> None:
+    with mock.patch("platform.release", return_value=WSL_KERNEL), pytest_pg.run_pg("postgres:17") as pg:
         assert pg.host != "127.0.0.1"
         assert pg.port == 5432
         _assert_pg_connects(pg)
 
 
-def test_run_pg_gives_every_container_its_own_password(pg_17: pytest_pg.PG, pg_18: pytest_pg.PG) -> None:
-    assert pg_17.password != pg_18.password
+def test_direct_connection_can_be_turned_off(pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch) -> None:
+    # pytester points HOME to an empty directory, where docker and colima do not find their configs.
+    monkeypatch.setenv("HOME", HOME)
+    pytester.makeini("[pytest]\npg_direct_connection = false")
+    pytester.makeconftest(f"""
+        import platform
 
+        import pytest_pg
 
-def test_run_pg_connects_through_the_colima_vm(pytestconfig: pytest.Config) -> None:
-    vm_address = colima_vm_address(resolve_docker_host())
-    if vm_address is None:
-        pytest.skip("needs colima with `network.address: true`")
-    image = resolve_image(str(pytestconfig.getini("pg_docker_image_name")), "17")
-    with pytest_pg.run_pg(image) as pg:
-        assert pg.host == vm_address
-        _assert_pg_connects(pg)
+        platform.release = lambda: "{WSL_KERNEL}"
 
+        def pytest_configure(config):
+            with pytest_pg.run_pg("postgres:17") as pg:
+                assert pg.host == "127.0.0.1"
+    """)
+    pytester.makepyfile("""
+        def test_fixture(pg_17):
+            assert pg_17.host == "127.0.0.1"
+    """)
 
-@pytest.mark.skipif(sys.platform != "linux", reason="needs a second loopback address")
-def test_run_pg_connects_through_a_second_address(pytestconfig: pytest.Config) -> None:
-    # Stands in for the address of a colima VM, which CI does not have.
-    image = resolve_image(str(pytestconfig.getini("pg_docker_image_name")), "17")
-    with mock.patch("pytest_pg.fixtures.colima_vm_address", return_value="127.0.0.2"), pytest_pg.run_pg(image) as pg:
-        assert pg.host == "127.0.0.2"
-        _assert_pg_connects(pg)
-
-
-def test_run_pg_falls_back_when_docker_cannot_bind_the_vm_address(pytestconfig: pytest.Config) -> None:
-    unassigned_address = "192.0.2.1"
-    image = resolve_image(str(pytestconfig.getini("pg_docker_image_name")), "17")
-    with (
-        mock.patch("pytest_pg.fixtures.colima_vm_address", return_value=unassigned_address),
-        pytest_pg.run_pg(image) as pg,
-    ):
-        assert pg.host == "127.0.0.1"
-        _assert_pg_connects(pg)
-
-
-def test_run_pg_uses_localhost_when_direct_connection_is_off(
-    pytestconfig: pytest.Config, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    caplog.set_level(logging.INFO)
-    monkeypatch.setattr(settings, "direct_connection", False)
-    image = resolve_image(str(pytestconfig.getini("pg_docker_image_name")), "17")
-    with (
-        mock.patch("pytest_pg.utils.is_wsl", return_value=True),
-        mock.patch("pytest_pg.fixtures.colima_vm_address") as ask_colima,
-        pytest_pg.run_pg(image) as pg,
-    ):
-        ask_colima.assert_not_called()
-        assert pg.host == "127.0.0.1"
-        assert f"postgresql://{pg.user}:{pg.password}@{pg.host}:{pg.port}/{pg.database}" in caplog.text
-        _assert_pg_connects(pg)
+    pytester.runpytest_subprocess().assert_outcomes(passed=1)
