@@ -2,7 +2,6 @@
 
 * On macOS with colima (`network.address: true`) and under WSL 2, connect past the slow port forwarding: `PG.host` is then the address of the VM or the container instead of `127.0.0.1` (`pg_direct_connection = false` to opt out)
 * A random password for every container: connecting without `PG.password` no longer works
-* Log the URL of the database, shown with `--log-cli-level=INFO`
 
 
 ## v0.0.30 (2026-09-14)
