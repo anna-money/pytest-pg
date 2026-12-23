@@ -8,6 +8,7 @@ import asyncpg
 import pytest
 
 import pytest_pg
+from pytest_pg import settings
 from pytest_pg.utils import colima_vm_address, resolve_docker_host, resolve_image
 
 
@@ -102,5 +103,20 @@ def test_run_pg_falls_back_when_docker_cannot_bind_the_vm_address(pytestconfig: 
         mock.patch("pytest_pg.fixtures.colima_vm_address", return_value=unassigned_address),
         pytest_pg.run_pg(image) as pg,
     ):
+        assert pg.host == "127.0.0.1"
+        _assert_pg_connects(pg)
+
+
+def test_run_pg_uses_localhost_when_direct_connection_is_off(
+    pytestconfig: pytest.Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "direct_connection", False)
+    image = resolve_image(str(pytestconfig.getini("pg_docker_image_name")), "17")
+    with (
+        mock.patch("pytest_pg.utils.is_wsl", return_value=True),
+        mock.patch("pytest_pg.fixtures.colima_vm_address") as ask_colima,
+        pytest_pg.run_pg(image) as pg,
+    ):
+        ask_colima.assert_not_called()
         assert pg.host == "127.0.0.1"
         _assert_pg_connects(pg)

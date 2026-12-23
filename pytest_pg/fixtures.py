@@ -8,6 +8,7 @@ import docker
 import docker.errors
 import pytest
 
+from . import settings
 from .utils import (
     colima_vm_address,
     is_pg_ready,
@@ -86,7 +87,7 @@ def run_pg(image: str, ready_timeout: float = 30.0) -> Generator[PG, None, None]
     container_name = f"pytest-pg-{uuid.uuid4()}"
     password = str(uuid.uuid4())
 
-    vm_address = colima_vm_address(docker_host)
+    vm_address = colima_vm_address(docker_host) if settings.direct_connection else None
     if vm_address is None:
         container_id = _start_container(docker_client, image, container_name, password, [LOCALHOST])
     else:
@@ -117,19 +118,21 @@ def run_pg(image: str, ready_timeout: float = 30.0) -> Generator[PG, None, None]
             container_logs = docker_client.logs(container_id).decode()
             pytest.fail(f"Failed to start postgres using {image} in {ready_timeout} seconds: {container_logs}")
 
-        host, target_port = resolve_endpoint(
-            docker_host=docker_host,
-            docker_client=docker_client,
-            container_id=container_id,
-            expected_cluster_name=container_name,
-            fallback_host=LOCALHOST,
-            fallback_port=port,
-            database=DEFAULT_PG_DATABASE,
-            user=DEFAULT_PG_USER,
-            password=password,
-            vm_address=vm_address,
-            container_port=PG_PORT,
-        )
+        host, target_port = LOCALHOST, port
+        if settings.direct_connection:
+            host, target_port = resolve_endpoint(
+                docker_host=docker_host,
+                docker_client=docker_client,
+                container_id=container_id,
+                expected_cluster_name=container_name,
+                fallback_host=LOCALHOST,
+                fallback_port=port,
+                database=DEFAULT_PG_DATABASE,
+                user=DEFAULT_PG_USER,
+                password=password,
+                vm_address=vm_address,
+                container_port=PG_PORT,
+            )
 
         yield PG(
             host=host,

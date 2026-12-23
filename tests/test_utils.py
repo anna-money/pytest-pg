@@ -11,6 +11,8 @@ import asyncpg.exceptions
 import docker.errors
 import pytest
 
+import pytest_pg
+from pytest_pg import settings
 from pytest_pg.fixtures import (
     DEFAULT_PG_DATABASE,
     DEFAULT_PG_USER,
@@ -930,3 +932,23 @@ def test_run_pg_starts_again_without_a_vm_address_docker_cannot_bind() -> None:
         {PG_PORT: [(LOCALHOST, None)]},
     ]
     assert client.remove_container.call_args_list[1:] == [mock.call("cid-2", v=True, force=True)]
+
+
+def test_direct_connection_is_on_by_default() -> None:
+    parser = mock.Mock()
+    pytest_pg.pytest_addoption(parser)
+
+    options = {call.args[0]: call.kwargs for call in parser.addini.call_args_list}
+    assert options["pg_direct_connection"]["type"] == "bool"
+    assert options["pg_direct_connection"]["default"] is True
+
+
+@pytest.mark.parametrize("value", [True, False])
+def test_pytest_configure_reads_direct_connection(monkeypatch: pytest.MonkeyPatch, value: bool) -> None:
+    monkeypatch.setattr(settings, "direct_connection", not value)
+    config = mock.Mock()
+    config.getini.side_effect = {"pg_direct_connection": value}.__getitem__
+
+    pytest_pg.pytest_configure(config)
+
+    assert settings.direct_connection is value
