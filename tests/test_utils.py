@@ -1,5 +1,4 @@
 import asyncio
-import dataclasses
 import pathlib
 import subprocess
 import sys
@@ -939,7 +938,13 @@ def test_run_pg_connects_through_the_colima_vm() -> None:
         pytest.skip("needs colima with `network.address: true`")
     with run_pg("postgres:17") as pg:
         assert pg.host == vm_address
-        assert is_pg_ready(**dataclasses.asdict(pg))
+        assert is_pg_ready(
+            host=pg.host,
+            port=pg.port,
+            database=pg.database,
+            user=pg.user,
+            password=pg.password,
+        )
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="needs a second loopback address")
@@ -947,7 +952,13 @@ def test_run_pg_connects_through_a_second_address() -> None:
     # Stands in for the address of a colima VM, which CI does not have.
     with mock.patch("pytest_pg.fixtures.colima_vm_address", return_value="127.0.0.2"), run_pg("postgres:17") as pg:
         assert pg.host == "127.0.0.2"
-        assert is_pg_ready(**dataclasses.asdict(pg))
+        assert is_pg_ready(
+            host=pg.host,
+            port=pg.port,
+            database=pg.database,
+            user=pg.user,
+            password=pg.password,
+        )
 
 
 def test_run_pg_falls_back_when_docker_cannot_bind_the_vm_address() -> None:
@@ -957,4 +968,10 @@ def test_run_pg_falls_back_when_docker_cannot_bind_the_vm_address() -> None:
         run_pg("postgres:17") as pg,
     ):
         assert pg.host == LOCALHOST
-        assert is_pg_ready(**dataclasses.asdict(pg))
+        assert is_pg_ready(
+            host=pg.host,
+            port=pg.port,
+            database=pg.database,
+            user=pg.user,
+            password=pg.password,
+        )
