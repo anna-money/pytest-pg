@@ -1,5 +1,6 @@
 import asyncio
 import dataclasses
+import logging
 import sys
 from typing import Any
 from unittest import mock
@@ -108,8 +109,9 @@ def test_run_pg_falls_back_when_docker_cannot_bind_the_vm_address(pytestconfig: 
 
 
 def test_run_pg_uses_localhost_when_direct_connection_is_off(
-    pytestconfig: pytest.Config, monkeypatch: pytest.MonkeyPatch
+    pytestconfig: pytest.Config, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
+    caplog.set_level(logging.INFO)
     monkeypatch.setattr(settings, "direct_connection", False)
     image = resolve_image(str(pytestconfig.getini("pg_docker_image_name")), "17")
     with (
@@ -119,4 +121,5 @@ def test_run_pg_uses_localhost_when_direct_connection_is_off(
     ):
         ask_colima.assert_not_called()
         assert pg.host == "127.0.0.1"
+        assert f"postgresql://{pg.user}:{pg.password}@{pg.host}:{pg.port}/{pg.database}" in caplog.text
         _assert_pg_connects(pg)

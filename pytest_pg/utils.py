@@ -222,7 +222,7 @@ def resolve_endpoint(
         else:
             return fallback
     except (docker.errors.DockerException, OSError, RuntimeError) as error:
-        logger.info("Connecting through %s:%s: %s", *fallback, error)
+        logger.info("Cannot connect directly: %s", error)
         return fallback
 
     if (
@@ -237,10 +237,9 @@ def resolve_endpoint(
             expected_cluster_name=expected_cluster_name,
         )
     ):
-        logger.info("Connecting directly to %s:%s", host, port)
         return host, port
 
-    logger.info("Connecting through %s:%s, %s:%s does not answer", *fallback, host, port)
+    logger.info("Cannot connect directly: PostgreSQL does not answer at %s:%s", host, port)
     return fallback
 
 

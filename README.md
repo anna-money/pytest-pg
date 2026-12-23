@@ -116,7 +116,9 @@ or psycopg3 to be installed.
 
 To turn this on in colima, set `network.address: true` in the profile's `colima.yaml` (`colima start --edit`)
 and restart it. macOS also has to let your terminal or IDE into the local network: System Settings →
-Privacy & Security → Local Network. Run pytest with `--log-cli-level=INFO` to see which address was chosen.
+Privacy & Security → Local Network. Run pytest with `--log-cli-level=INFO` to see the URL of the database.
+
+Use `PG.host` and `PG.port` together: a proxy or a port of your own on `127.0.0.1` is not at `PG.host`.
 
 To always connect to `127.0.0.1`, for example with `pytest-socket`, turn it off for the project:
 

@@ -952,3 +952,16 @@ def test_pytest_configure_reads_direct_connection(monkeypatch: pytest.MonkeyPatc
     pytest_pg.pytest_configure(config)
 
     assert settings.direct_connection is value
+
+
+def test_direct_connection_is_read_before_the_hooks_of_the_project(pytester: pytest.Pytester) -> None:
+    pytester.makeini("[pytest]\npg_direct_connection = false")
+    pytester.makeconftest("""
+        from pytest_pg import settings
+
+        def pytest_configure(config):
+            assert settings.direct_connection is False
+    """)
+    pytester.makepyfile("def test_nothing(): pass")
+
+    pytester.runpytest_subprocess().assert_outcomes(passed=1)

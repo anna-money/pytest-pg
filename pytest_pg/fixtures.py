@@ -1,5 +1,6 @@
 import contextlib
 import dataclasses
+import logging
 import time
 import uuid
 from collections.abc import Generator
@@ -17,6 +18,8 @@ from .utils import (
     resolve_endpoint,
     resolve_image,
 )
+
+logger = logging.getLogger(__name__)
 
 LOCALHOST = "127.0.0.1"
 PG_PORT = 5432
@@ -93,8 +96,9 @@ def run_pg(image: str, ready_timeout: float = 30.0) -> Generator[PG, None, None]
     else:
         try:
             container_id = _start_container(docker_client, image, container_name, password, [LOCALHOST, vm_address])
-        except docker.errors.APIError:
+        except docker.errors.APIError as error:
             # Docker refuses to start a container on an address the VM does not have.
+            logger.info("Cannot use the address of the colima VM: %s", error)
             vm_address = None
             container_id = _start_container(docker_client, image, container_name, password, [LOCALHOST])
 
@@ -133,6 +137,16 @@ def run_pg(image: str, ready_timeout: float = 30.0) -> Generator[PG, None, None]
                 vm_address=vm_address,
                 container_port=PG_PORT,
             )
+
+        # The password protects a throwaway database, so it is fine to show it for debugging.
+        logger.info(
+            "PostgreSQL is ready: postgresql://%s:%s@%s:%s/%s",
+            DEFAULT_PG_USER,
+            password,
+            host,
+            target_port,
+            DEFAULT_PG_DATABASE,
+        )
 
         yield PG(
             host=host,

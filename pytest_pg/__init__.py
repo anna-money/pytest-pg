@@ -33,5 +33,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     )
 
 
+# First, so that a project calling `run_pg` in its own `pytest_configure` gets the option too.
+@pytest.hookimpl(tryfirst=True)
 def pytest_configure(config: pytest.Config) -> None:
     settings.direct_connection = bool(config.getini("pg_direct_connection"))
