@@ -1,5 +1,7 @@
 import asyncio
+import dataclasses
 import sys
+from typing import Any
 from unittest import mock
 
 import asyncpg
@@ -9,15 +11,19 @@ import pytest_pg
 from pytest_pg.utils import resolve_image
 
 
+async def _connect(pg: pytest_pg.PG) -> Any:
+    return await asyncpg.connect(
+        host=pg.host,
+        port=pg.port,
+        user=pg.user,
+        password=pg.password,
+        database=pg.database,
+    )
+
+
 def _assert_pg_connects(pg: pytest_pg.PG) -> None:
     async def _check() -> tuple[int, str]:
-        conn = await asyncpg.connect(
-            host=pg.host,
-            port=pg.port,
-            user=pg.user,
-            password=pg.password,
-            database=pg.database,
-        )
+        conn = await _connect(pg)
         try:
             one = await conn.fetchval("SELECT 1")
             cluster_name = await conn.fetchval("SHOW cluster_name")
@@ -28,6 +34,9 @@ def _assert_pg_connects(pg: pytest_pg.PG) -> None:
     one, cluster_name = asyncio.run(_check())
     assert one == 1
     assert cluster_name.startswith("pytest-pg-")
+
+    with pytest.raises(asyncpg.InvalidPasswordError):
+        asyncio.run(_connect(dataclasses.replace(pg, password="wrong")))
 
 
 def test_pg(pg: pytest_pg.PG) -> None:
@@ -61,3 +70,7 @@ def test_run_pg_connects_past_docker_proxy_under_wsl(pytestconfig: pytest.Config
         assert pg.host != "127.0.0.1"
         assert pg.port == 5432
         _assert_pg_connects(pg)
+
+
+def test_run_pg_gives_every_container_its_own_password(pg_17: pytest_pg.PG, pg_18: pytest_pg.PG) -> None:
+    assert pg_17.password != pg_18.password

@@ -11,7 +11,6 @@ import pytest
 
 from pytest_pg.fixtures import (
     DEFAULT_PG_DATABASE,
-    DEFAULT_PG_PASSWORD,
     DEFAULT_PG_USER,
     LOCALHOST,
     PG,
@@ -31,6 +30,8 @@ from pytest_pg.utils import (
     resolve_endpoint,
     resolve_image,
 )
+
+PASSWORD = "some-password"
 
 
 def test_resolve_docker_host_returns_env_when_set(monkeypatch: Any) -> None:
@@ -186,7 +187,7 @@ def test_dummy_is_pg_ready_rejects_cluster_name_verification() -> None:
             port=54321,
             database=DEFAULT_PG_DATABASE,
             user=DEFAULT_PG_USER,
-            password=DEFAULT_PG_PASSWORD,
+            password=PASSWORD,
         )
         is True
     )
@@ -196,7 +197,7 @@ def test_dummy_is_pg_ready_rejects_cluster_name_verification() -> None:
             port=PG_PORT,
             database=DEFAULT_PG_DATABASE,
             user=DEFAULT_PG_USER,
-            password=DEFAULT_PG_PASSWORD,
+            password=PASSWORD,
             expected_cluster_name="pytest-pg-test",
         )
         is False
@@ -221,7 +222,7 @@ def test_asyncpg_is_pg_ready_handles_errors(error: Exception) -> None:
                 port=PG_PORT,
                 database=DEFAULT_PG_DATABASE,
                 user=DEFAULT_PG_USER,
-                password=DEFAULT_PG_PASSWORD,
+                password=PASSWORD,
                 expected_cluster_name="pytest-pg-test",
             )
             is False
@@ -242,7 +243,7 @@ def test_asyncpg_is_pg_ready_checks_cluster_name(actual_cluster_name: str, expec
                 port=PG_PORT,
                 database=DEFAULT_PG_DATABASE,
                 user=DEFAULT_PG_USER,
-                password=DEFAULT_PG_PASSWORD,
+                password=PASSWORD,
                 expected_cluster_name="pytest-pg-test",
             )
             is expected
@@ -252,7 +253,7 @@ def test_asyncpg_is_pg_ready_checks_cluster_name(actual_cluster_name: str, expec
         port=PG_PORT,
         database=DEFAULT_PG_DATABASE,
         user=DEFAULT_PG_USER,
-        password=DEFAULT_PG_PASSWORD,
+        password=PASSWORD,
         timeout=5,
         command_timeout=5,
     )
@@ -269,7 +270,7 @@ def test_asyncpg_is_pg_ready_skips_cluster_name_when_not_expected() -> None:
                 port=54321,
                 database=DEFAULT_PG_DATABASE,
                 user=DEFAULT_PG_USER,
-                password=DEFAULT_PG_PASSWORD,
+                password=PASSWORD,
             )
             is True
         )
@@ -294,7 +295,7 @@ def test_asyncpg_is_pg_ready_closes_connection_on_fetchval_error(error: Exceptio
                 port=PG_PORT,
                 database=DEFAULT_PG_DATABASE,
                 user=DEFAULT_PG_USER,
-                password=DEFAULT_PG_PASSWORD,
+                password=PASSWORD,
                 expected_cluster_name="pytest-pg-test",
             )
             is False
@@ -342,7 +343,7 @@ def test_psycopg2_is_pg_ready_checks_cluster_name(
             port=PG_PORT,
             database=DEFAULT_PG_DATABASE,
             user=DEFAULT_PG_USER,
-            password=DEFAULT_PG_PASSWORD,
+            password=PASSWORD,
             expected_cluster_name="pytest-pg-test",
         )
         is expected
@@ -352,7 +353,7 @@ def test_psycopg2_is_pg_ready_checks_cluster_name(
         port=PG_PORT,
         database=DEFAULT_PG_DATABASE,
         user=DEFAULT_PG_USER,
-        password=DEFAULT_PG_PASSWORD,
+        password=PASSWORD,
         connect_timeout=5,
     )
     cursor.execute.assert_called_once_with("SHOW cluster_name")
@@ -373,7 +374,7 @@ def test_psycopg2_is_pg_ready_skips_cluster_name_when_not_expected(monkeypatch: 
             port=54321,
             database=DEFAULT_PG_DATABASE,
             user=DEFAULT_PG_USER,
-            password=DEFAULT_PG_PASSWORD,
+            password=PASSWORD,
         )
         is True
     )
@@ -394,7 +395,7 @@ def test_psycopg2_is_pg_ready_handles_connect_error(monkeypatch: pytest.MonkeyPa
             port=PG_PORT,
             database=DEFAULT_PG_DATABASE,
             user=DEFAULT_PG_USER,
-            password=DEFAULT_PG_PASSWORD,
+            password=PASSWORD,
             expected_cluster_name="pytest-pg-test",
         )
         is False
@@ -419,7 +420,7 @@ def test_psycopg2_is_pg_ready_closes_connection_on_query_error(monkeypatch: pyte
             port=PG_PORT,
             database=DEFAULT_PG_DATABASE,
             user=DEFAULT_PG_USER,
-            password=DEFAULT_PG_PASSWORD,
+            password=PASSWORD,
             expected_cluster_name="pytest-pg-test",
         )
         is False
@@ -461,7 +462,7 @@ def test_psycopg3_is_pg_ready_passes_dbname_and_checks_cluster_name(
             port=PG_PORT,
             database=DEFAULT_PG_DATABASE,
             user=DEFAULT_PG_USER,
-            password=DEFAULT_PG_PASSWORD,
+            password=PASSWORD,
             expected_cluster_name="pytest-pg-test",
         )
         is expected
@@ -471,7 +472,7 @@ def test_psycopg3_is_pg_ready_passes_dbname_and_checks_cluster_name(
         port=PG_PORT,
         dbname=DEFAULT_PG_DATABASE,
         user=DEFAULT_PG_USER,
-        password=DEFAULT_PG_PASSWORD,
+        password=PASSWORD,
         connect_timeout=5,
     )
     conn.execute.assert_called_once_with("SHOW cluster_name")
@@ -493,7 +494,7 @@ def test_psycopg3_is_pg_ready_skips_cluster_name_when_not_expected(monkeypatch: 
             port=54321,
             database=DEFAULT_PG_DATABASE,
             user=DEFAULT_PG_USER,
-            password=DEFAULT_PG_PASSWORD,
+            password=PASSWORD,
         )
         is True
     )
@@ -502,7 +503,7 @@ def test_psycopg3_is_pg_ready_skips_cluster_name_when_not_expected(monkeypatch: 
         port=54321,
         dbname=DEFAULT_PG_DATABASE,
         user=DEFAULT_PG_USER,
-        password=DEFAULT_PG_PASSWORD,
+        password=PASSWORD,
         connect_timeout=5,
     )
     conn.execute.assert_not_called()
@@ -522,7 +523,7 @@ def test_psycopg3_is_pg_ready_handles_connect_error(monkeypatch: pytest.MonkeyPa
             port=PG_PORT,
             database=DEFAULT_PG_DATABASE,
             user=DEFAULT_PG_USER,
-            password=DEFAULT_PG_PASSWORD,
+            password=PASSWORD,
             expected_cluster_name="pytest-pg-test",
         )
         is False
@@ -545,7 +546,7 @@ def test_psycopg3_is_pg_ready_closes_connection_on_query_error(monkeypatch: pyte
             port=PG_PORT,
             database=DEFAULT_PG_DATABASE,
             user=DEFAULT_PG_USER,
-            password=DEFAULT_PG_PASSWORD,
+            password=PASSWORD,
             expected_cluster_name="pytest-pg-test",
         )
         is False
@@ -581,7 +582,7 @@ def test_resolve_endpoint_prefers_reachable_container_ip(docker_host: str | None
             fallback_port=54321,
             database=DEFAULT_PG_DATABASE,
             user=DEFAULT_PG_USER,
-            password=DEFAULT_PG_PASSWORD,
+            password=PASSWORD,
             container_port=PG_PORT,
         ) == ("172.17.0.2", PG_PORT)
     get_ip.assert_called_once_with(client, "cid")
@@ -591,7 +592,7 @@ def test_resolve_endpoint_prefers_reachable_container_ip(docker_host: str | None
         port=PG_PORT,
         database=DEFAULT_PG_DATABASE,
         user=DEFAULT_PG_USER,
-        password=DEFAULT_PG_PASSWORD,
+        password=PASSWORD,
         expected_cluster_name="pytest-pg-test",
     )
 
@@ -611,7 +612,7 @@ def test_resolve_endpoint_skips_container_ip_outside_wsl() -> None:
             fallback_port=54321,
             database=DEFAULT_PG_DATABASE,
             user=DEFAULT_PG_USER,
-            password=DEFAULT_PG_PASSWORD,
+            password=PASSWORD,
             container_port=PG_PORT,
         ) == (LOCALHOST, 54321)
     get_ip.assert_not_called()
@@ -633,7 +634,7 @@ def test_resolve_endpoint_skips_container_ip_for_remote_docker_host(docker_host:
             fallback_port=54321,
             database=DEFAULT_PG_DATABASE,
             user=DEFAULT_PG_USER,
-            password=DEFAULT_PG_PASSWORD,
+            password=PASSWORD,
             container_port=PG_PORT,
         ) == (LOCALHOST, 54321)
     get_ip.assert_not_called()
@@ -656,7 +657,7 @@ def test_resolve_endpoint_falls_back_when_container_ip_is_none() -> None:
             fallback_port=54321,
             database=DEFAULT_PG_DATABASE,
             user=DEFAULT_PG_USER,
-            password=DEFAULT_PG_PASSWORD,
+            password=PASSWORD,
             container_port=PG_PORT,
         ) == (LOCALHOST, 54321)
     tcp_reachable.assert_not_called()
@@ -684,7 +685,7 @@ def test_resolve_endpoint_falls_back_on_container_ip_error(error: Exception) -> 
             fallback_port=54321,
             database=DEFAULT_PG_DATABASE,
             user=DEFAULT_PG_USER,
-            password=DEFAULT_PG_PASSWORD,
+            password=PASSWORD,
             container_port=PG_PORT,
         ) == (LOCALHOST, 54321)
     tcp_reachable.assert_not_called()
@@ -708,7 +709,7 @@ def test_resolve_endpoint_falls_back_when_container_ip_unreachable() -> None:
             fallback_port=54321,
             database=DEFAULT_PG_DATABASE,
             user=DEFAULT_PG_USER,
-            password=DEFAULT_PG_PASSWORD,
+            password=PASSWORD,
             container_port=PG_PORT,
         ) == (LOCALHOST, 54321)
     ready.assert_not_called()
@@ -731,7 +732,7 @@ def test_resolve_endpoint_falls_back_when_pg_not_ready_on_container_ip() -> None
             fallback_port=54321,
             database=DEFAULT_PG_DATABASE,
             user=DEFAULT_PG_USER,
-            password=DEFAULT_PG_PASSWORD,
+            password=PASSWORD,
             container_port=PG_PORT,
         ) == (LOCALHOST, 54321)
 
@@ -748,15 +749,16 @@ def test_run_pg_hands_out_the_resolved_endpoint() -> None:
         mock.patch("pytest_pg.fixtures.resolve_endpoint", return_value=("172.17.0.2", PG_PORT)) as mock_resolve,
         run_pg("postgres:17") as pg_instance,
     ):
+        create_kwargs = client.create_container.call_args.kwargs
+        password = create_kwargs["environment"]["POSTGRES_PASSWORD"]
         assert pg_instance == PG(
             host="172.17.0.2",
             port=PG_PORT,
             user=DEFAULT_PG_USER,
-            password=DEFAULT_PG_PASSWORD,
+            password=password,
             database=DEFAULT_PG_DATABASE,
         )
 
-    create_kwargs = client.create_container.call_args.kwargs
     container_name = create_kwargs["name"]
     assert container_name.startswith("pytest-pg-")
     assert f"-c cluster_name={container_name}" in create_kwargs["command"]
@@ -769,7 +771,7 @@ def test_run_pg_hands_out_the_resolved_endpoint() -> None:
         fallback_port=54321,
         database=DEFAULT_PG_DATABASE,
         user=DEFAULT_PG_USER,
-        password=DEFAULT_PG_PASSWORD,
+        password=password,
         container_port=PG_PORT,
     )
     client.remove_container.assert_called_once_with("cid-123", v=True, force=True)

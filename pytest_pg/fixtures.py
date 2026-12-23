@@ -13,7 +13,6 @@ from .utils import is_pg_ready, published_port, resolve_docker_host, resolve_end
 LOCALHOST = "127.0.0.1"
 PG_PORT = 5432
 DEFAULT_PG_USER = "postgres"
-DEFAULT_PG_PASSWORD = "mysecretpassword"
 DEFAULT_PG_DATABASE = "postgres"
 
 
@@ -37,6 +36,7 @@ def run_pg(image: str, ready_timeout: float = 30.0) -> Generator[PG, None, None]
 
     postgresql_data_path = "/var/lib/postgresql/data"
     container_name = f"pytest-pg-{uuid.uuid4()}"
+    password = str(uuid.uuid4())
 
     container = docker_client.create_container(
         image=image,
@@ -52,9 +52,11 @@ def run_pg(image: str, ready_timeout: float = 30.0) -> Generator[PG, None, None]
             tmpfs=[postgresql_data_path],
         ),
         environment={
-            "POSTGRES_HOST_AUTH_METHOD": "trust",
+            "POSTGRES_PASSWORD": password,
+            # Not scram-sha-256: it is slow by design and makes every connect take about twice as long.
+            "POSTGRES_HOST_AUTH_METHOD": "md5",
             "PGDATA": postgresql_data_path,
-            "POSTGRES_INITDB_ARGS": "--no-sync",
+            "POSTGRES_INITDB_ARGS": "--no-sync --auth-host=md5",
         },
         command=(
             "-c fsync=off -c full_page_writes=off -c synchronous_commit=off "
@@ -74,7 +76,7 @@ def run_pg(image: str, ready_timeout: float = 30.0) -> Generator[PG, None, None]
                 port=port,
                 database=DEFAULT_PG_DATABASE,
                 user=DEFAULT_PG_USER,
-                password=DEFAULT_PG_PASSWORD,
+                password=password,
             ):
                 break
 
@@ -92,7 +94,7 @@ def run_pg(image: str, ready_timeout: float = 30.0) -> Generator[PG, None, None]
             fallback_port=port,
             database=DEFAULT_PG_DATABASE,
             user=DEFAULT_PG_USER,
-            password=DEFAULT_PG_PASSWORD,
+            password=password,
             container_port=PG_PORT,
         )
 
@@ -100,7 +102,7 @@ def run_pg(image: str, ready_timeout: float = 30.0) -> Generator[PG, None, None]
             host=host,
             port=target_port,
             user=DEFAULT_PG_USER,
-            password=DEFAULT_PG_PASSWORD,
+            password=password,
             database=DEFAULT_PG_DATABASE,
         )
     finally:
