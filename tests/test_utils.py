@@ -9,7 +9,6 @@ import asyncpg.exceptions
 import docker.errors
 import pytest
 
-import pytest_pg
 from pytest_pg.fixtures import (
     DEFAULT_PG_DATABASE,
     DEFAULT_PG_PASSWORD,
@@ -17,12 +16,6 @@ from pytest_pg.fixtures import (
     LOCALHOST,
     PG,
     PG_PORT,
-    pg,
-    pg_14,
-    pg_15,
-    pg_16,
-    pg_17,
-    pg_18,
     run_pg,
 )
 from pytest_pg.utils import (
@@ -32,6 +25,7 @@ from pytest_pg.utils import (
     container_ip,
     is_pg_ready,
     is_tcp_reachable,
+    is_wsl,
     published_port,
     resolve_docker_host,
     resolve_endpoint,
@@ -155,6 +149,20 @@ def test_container_ip_handles_non_dict_network_entries(network_settings: Any, ex
     client.inspect_container.return_value = {"NetworkSettings": network_settings}
 
     assert container_ip(client, "container-id") == expected
+
+
+@pytest.mark.parametrize(
+    ("release", "expected"),
+    [
+        ("6.6.87.2-microsoft-standard-WSL2", True),
+        ("5.15.0-Microsoft-custom", True),
+        ("6.8.0-100-generic", False),
+        ("27.3.0", False),
+    ],
+)
+def test_is_wsl_reads_the_kernel_name(release: str, expected: bool) -> None:
+    with mock.patch("pytest_pg.utils.platform.release", return_value=release):
+        assert is_wsl() is expected
 
 
 def test_is_tcp_reachable_returns_true_on_connect() -> None:
@@ -559,7 +567,7 @@ def test_psycopg3_is_pg_ready_closes_connection_on_query_error(monkeypatch: pyte
 def test_resolve_endpoint_prefers_reachable_container_ip(docker_host: str | None) -> None:
     client = mock.Mock()
     with (
-        mock.patch("pytest_pg.utils.sys.platform", "linux"),
+        mock.patch("pytest_pg.utils.is_wsl", return_value=True),
         mock.patch("pytest_pg.utils.container_ip", return_value="172.17.0.2") as get_ip,
         mock.patch("pytest_pg.utils.is_tcp_reachable", return_value=True) as tcp_reachable,
         mock.patch("pytest_pg.utils.is_pg_ready", return_value=True) as pg_ready,
@@ -588,11 +596,10 @@ def test_resolve_endpoint_prefers_reachable_container_ip(docker_host: str | None
     )
 
 
-@pytest.mark.parametrize("platform", ["darwin", "win32"])
-def test_resolve_endpoint_skips_container_ip_on_non_linux(platform: str) -> None:
+def test_resolve_endpoint_skips_container_ip_outside_wsl() -> None:
     client = mock.Mock()
     with (
-        mock.patch("pytest_pg.utils.sys.platform", platform),
+        mock.patch("pytest_pg.utils.is_wsl", return_value=False),
         mock.patch("pytest_pg.utils.container_ip") as get_ip,
     ):
         assert resolve_endpoint(
@@ -614,7 +621,7 @@ def test_resolve_endpoint_skips_container_ip_on_non_linux(platform: str) -> None
 def test_resolve_endpoint_skips_container_ip_for_remote_docker_host(docker_host: str) -> None:
     client = mock.Mock()
     with (
-        mock.patch("pytest_pg.utils.sys.platform", "linux"),
+        mock.patch("pytest_pg.utils.is_wsl", return_value=True),
         mock.patch("pytest_pg.utils.container_ip") as get_ip,
     ):
         assert resolve_endpoint(
@@ -635,7 +642,7 @@ def test_resolve_endpoint_skips_container_ip_for_remote_docker_host(docker_host:
 def test_resolve_endpoint_falls_back_when_container_ip_is_none() -> None:
     client = mock.Mock()
     with (
-        mock.patch("pytest_pg.utils.sys.platform", "linux"),
+        mock.patch("pytest_pg.utils.is_wsl", return_value=True),
         mock.patch("pytest_pg.utils.container_ip", return_value=None),
         mock.patch("pytest_pg.utils.is_tcp_reachable") as tcp_reachable,
         mock.patch("pytest_pg.utils.is_pg_ready") as ready,
@@ -663,7 +670,7 @@ def test_resolve_endpoint_falls_back_when_container_ip_is_none() -> None:
 def test_resolve_endpoint_falls_back_on_container_ip_error(error: Exception) -> None:
     client = mock.Mock()
     with (
-        mock.patch("pytest_pg.utils.sys.platform", "linux"),
+        mock.patch("pytest_pg.utils.is_wsl", return_value=True),
         mock.patch("pytest_pg.utils.container_ip", side_effect=error),
         mock.patch("pytest_pg.utils.is_tcp_reachable") as tcp_reachable,
         mock.patch("pytest_pg.utils.is_pg_ready") as ready,
@@ -687,7 +694,7 @@ def test_resolve_endpoint_falls_back_on_container_ip_error(error: Exception) -> 
 def test_resolve_endpoint_falls_back_when_container_ip_unreachable() -> None:
     client = mock.Mock()
     with (
-        mock.patch("pytest_pg.utils.sys.platform", "linux"),
+        mock.patch("pytest_pg.utils.is_wsl", return_value=True),
         mock.patch("pytest_pg.utils.container_ip", return_value="172.17.0.2"),
         mock.patch("pytest_pg.utils.is_tcp_reachable", return_value=False),
         mock.patch("pytest_pg.utils.is_pg_ready") as ready,
@@ -710,7 +717,7 @@ def test_resolve_endpoint_falls_back_when_container_ip_unreachable() -> None:
 def test_resolve_endpoint_falls_back_when_pg_not_ready_on_container_ip() -> None:
     client = mock.Mock()
     with (
-        mock.patch("pytest_pg.utils.sys.platform", "linux"),
+        mock.patch("pytest_pg.utils.is_wsl", return_value=True),
         mock.patch("pytest_pg.utils.container_ip", return_value="172.17.0.2"),
         mock.patch("pytest_pg.utils.is_tcp_reachable", return_value=True),
         mock.patch("pytest_pg.utils.is_pg_ready", return_value=False),
@@ -729,17 +736,7 @@ def test_resolve_endpoint_falls_back_when_pg_not_ready_on_container_ip() -> None
         ) == (LOCALHOST, 54321)
 
 
-def test_pytest_addoption_registers_pg_direct_container_ip() -> None:
-    parser = mock.Mock()
-    pytest_pg.pytest_addoption(parser)
-
-    addini_calls = {call.args[0]: call.kwargs for call in parser.addini.call_args_list}
-    assert "pg_direct_container_ip" in addini_calls
-    assert addini_calls["pg_direct_container_ip"]["type"] == "bool"
-    assert addini_calls["pg_direct_container_ip"]["default"] is True
-
-
-def test_run_pg_calls_resolve_endpoint_when_direct_container_ip_enabled() -> None:
+def test_run_pg_hands_out_the_resolved_endpoint() -> None:
     client = mock.Mock()
     client.create_container.return_value = {"Id": "cid-123"}
 
@@ -749,7 +746,7 @@ def test_run_pg_calls_resolve_endpoint_when_direct_container_ip_enabled() -> Non
         mock.patch("pytest_pg.fixtures.published_port", return_value=54321),
         mock.patch("pytest_pg.fixtures.is_pg_ready", return_value=True),
         mock.patch("pytest_pg.fixtures.resolve_endpoint", return_value=("172.17.0.2", PG_PORT)) as mock_resolve,
-        run_pg("postgres:17", direct_container_ip=True) as pg_instance,
+        run_pg("postgres:17") as pg_instance,
     ):
         assert pg_instance == PG(
             host="172.17.0.2",
@@ -776,67 +773,3 @@ def test_run_pg_calls_resolve_endpoint_when_direct_container_ip_enabled() -> Non
         container_port=PG_PORT,
     )
     client.remove_container.assert_called_once_with("cid-123", v=True, force=True)
-
-
-def test_run_pg_skips_resolve_endpoint_when_direct_container_ip_disabled() -> None:
-    client = mock.Mock()
-    client.create_container.return_value = {"Id": "cid-456"}
-
-    with (
-        mock.patch("pytest_pg.fixtures.resolve_docker_host", return_value="unix:///var/run/docker.sock"),
-        mock.patch("pytest_pg.fixtures.docker.APIClient", return_value=client),
-        mock.patch("pytest_pg.fixtures.published_port", return_value=54321),
-        mock.patch("pytest_pg.fixtures.is_pg_ready", return_value=True),
-        mock.patch("pytest_pg.fixtures.resolve_endpoint") as mock_resolve,
-        run_pg("postgres:17", direct_container_ip=False) as pg_instance,
-    ):
-        assert pg_instance == PG(
-            host=LOCALHOST,
-            port=54321,
-            user=DEFAULT_PG_USER,
-            password=DEFAULT_PG_PASSWORD,
-            database=DEFAULT_PG_DATABASE,
-        )
-
-    mock_resolve.assert_not_called()
-    client.remove_container.assert_called_once_with("cid-456", v=True, force=True)
-
-
-@pytest.mark.parametrize(
-    ("fixture_def", "expected_tag"),
-    [
-        (pg, "latest"),
-        (pg_14, "14"),
-        (pg_15, "15"),
-        (pg_16, "16"),
-        (pg_17, "17"),
-        (pg_18, "18"),
-    ],
-)
-@pytest.mark.parametrize("direct_container_ip", [True, False])
-def test_pg_fixtures_forward_direct_container_ip_ini(
-    fixture_def: Any,
-    expected_tag: str,
-    direct_container_ip: bool,
-) -> None:
-    expected_pg = PG(
-        host=LOCALHOST,
-        port=54321,
-        user=DEFAULT_PG_USER,
-        password=DEFAULT_PG_PASSWORD,
-        database=DEFAULT_PG_DATABASE,
-    )
-    pytestconfig = mock.Mock()
-    pytestconfig.getini.side_effect = lambda name: (
-        "postgres" if name == "pg_docker_image_name" else direct_container_ip
-    )
-
-    cm = mock.MagicMock()
-    cm.__enter__.return_value = expected_pg
-    with mock.patch("pytest_pg.fixtures.run_pg", return_value=cm) as mock_run_pg:
-        gen = fixture_def.__wrapped__(pytestconfig)
-        assert next(gen) == expected_pg
-        with pytest.raises(StopIteration):
-            next(gen)
-
-    mock_run_pg.assert_called_once_with(f"postgres:{expected_tag}", direct_container_ip=direct_container_ip)

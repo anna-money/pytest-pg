@@ -24,12 +24,3 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         help="Base PostgreSQL image (registry and name, without tag); the version tag is appended.",
         default="postgres",
     )
-    parser.addini(
-        "pg_direct_container_ip",
-        type="bool",
-        help=(
-            "On Linux, connect directly to the container bridge IP instead of 127.0.0.1:<published_port> "
-            "to bypass docker-proxy."
-        ),
-        default=True,
-    )

@@ -15,7 +15,7 @@ To speed up tests, pytest-pg does the following tweaks:
 4. jit=off
 5. bgwriter_lru_maxpages=0
 6. data directory is mounted to a tmpfs
-7. on Linux, connects directly to the container IP on port `5432` when reachable and verified via `cluster_name` (bypassing `docker-proxy` overhead), falling back to `127.0.0.1:<published_port>`
+7. where the usual `127.0.0.1` is slow, connects around it, see [Faster connections](#faster-connections)
 
 
 # How to use?
@@ -99,20 +99,16 @@ pg_docker_image_name = "eu.gcr.io/anna-money/postgres"
 ```
 
 
-# Disabling direct container IP on Linux
+# Faster connections
 
-On Linux against a local Docker daemon, `pytest-pg` exposes the container's bridge IP and port `5432`
-in `PG.host` / `PG.port` instead of `127.0.0.1:<published_port>` (after verifying the container's
-`cluster_name` through an installed PostgreSQL driver). If your tests require `127.0.0.1` (for example,
-when using `pytest-socket` with `--allow-hosts=127.0.0.1` or forwarding the published host port to
-another container), opt out via `pyproject.toml` or `run_pg`:
+A query to a port published on `127.0.0.1` passes through extra processes on its way to PostgreSQL. In
+some setups they take longer than the query itself, so `PG.host` and `PG.port` point past them:
 
-```toml
-[tool.pytest.ini_options]
-pg_direct_container_ip = false
-```
+| Where | Connects to |
+|---|---|
+| WSL 2 | the container's own address |
+| everywhere else | `127.0.0.1` |
 
-```python
-with pytest_pg.run_pg("postgres:18", direct_container_ip=False) as pg:
-    ...
-```
+There is nothing to configure. `pytest-pg` first checks that the address answers and belongs to the
+container it has just started, and uses `127.0.0.1` when it does not. The check needs asyncpg, psycopg2
+or psycopg3 to be installed.

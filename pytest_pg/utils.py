@@ -1,9 +1,9 @@
 import asyncio
 import os
+import platform
 import shutil
 import socket
 import subprocess
-import sys
 from typing import Any, Protocol
 
 import docker
@@ -153,6 +153,11 @@ def is_tcp_reachable(host: str, port: int, timeout: float = 0.1) -> bool:
         return False
 
 
+def is_wsl() -> bool:
+    # Microsoft names its kernels like "6.6.87.2-microsoft-standard-WSL2".
+    return "microsoft" in platform.release().lower()
+
+
 def resolve_endpoint(
     *,
     docker_host: str | None,
@@ -166,9 +171,9 @@ def resolve_endpoint(
     password: str,
     container_port: int = 5432,
 ) -> tuple[str, int]:
-    # Bridge container IPs are only directly routable from the host on Linux
-    # (on macOS/Windows Docker runs inside a VM), and only for a local daemon.
-    if sys.platform != "linux" or (
+    # docker-proxy is slow enough to matter only under WSL: on other Linux machines, CI included, going
+    # around it saves a few percent of a test run, which is not worth handing out an unusual address.
+    if not is_wsl() or (
         docker_host is not None and not docker_host.strip().lower().startswith(("unix://", "http+unix://"))
     ):
         return fallback_host, fallback_port

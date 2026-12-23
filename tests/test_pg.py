@@ -1,4 +1,6 @@
 import asyncio
+import sys
+from unittest import mock
 
 import asyncpg
 import pytest
@@ -52,8 +54,10 @@ def test_pg_18(pg_18: pytest_pg.PG) -> None:
     _assert_pg_connects(pg_18)
 
 
-def test_run_pg_direct_container_ip_opt_out(pytestconfig: pytest.Config) -> None:
+@pytest.mark.skipif(sys.platform != "linux", reason="container addresses are reachable only on Linux")
+def test_run_pg_connects_past_docker_proxy_under_wsl(pytestconfig: pytest.Config) -> None:
     image = resolve_image(str(pytestconfig.getini("pg_docker_image_name")), "17")
-    with pytest_pg.run_pg(image, direct_container_ip=False) as pg:
-        assert pg.host == "127.0.0.1"
+    with mock.patch("pytest_pg.utils.is_wsl", return_value=True), pytest_pg.run_pg(image) as pg:
+        assert pg.host != "127.0.0.1"
+        assert pg.port == 5432
         _assert_pg_connects(pg)
