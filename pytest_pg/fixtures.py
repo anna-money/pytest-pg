@@ -8,7 +8,14 @@ import docker
 import docker.errors
 import pytest
 
-from .utils import is_pg_ready, published_port, resolve_docker_host, resolve_endpoint, resolve_image
+from .utils import (
+    colima_vm_address,
+    is_pg_ready,
+    published_port,
+    resolve_docker_host,
+    resolve_endpoint,
+    resolve_image,
+)
 
 LOCALHOST = "127.0.0.1"
 PG_PORT = 5432
@@ -25,22 +32,12 @@ class PG:
     database: str
 
 
-@contextlib.contextmanager
-def run_pg(image: str, ready_timeout: float = 30.0) -> Generator[PG, None, None]:
-    docker_host = resolve_docker_host()
-    docker_client = docker.APIClient(base_url=docker_host, version="auto")
-    try:
-        docker_client.inspect_image(image)
-    except docker.errors.ImageNotFound:
-        docker_client.pull(image)
-
+def _start_container(docker_client: docker.APIClient, image: str, name: str, password: str, host_ips: list[str]) -> str:
     postgresql_data_path = "/var/lib/postgresql/data"
-    container_name = f"pytest-pg-{uuid.uuid4()}"
-    password = str(uuid.uuid4())
 
-    container = docker_client.create_container(
+    container_id = docker_client.create_container(
         image=image,
-        name=container_name,
+        name=name,
         ports=[PG_PORT],
         detach=True,
         host_config=docker_client.create_host_config(
@@ -48,7 +45,7 @@ def run_pg(image: str, ready_timeout: float = 30.0) -> Generator[PG, None, None]
             # it here would mean naming a port that is free *now* and asking Docker to take it a
             # moment later — and under `pytest -n auto` the moment is long enough for another worker
             # to be handed the same number, which fails the start with "address already in use".
-            port_bindings={PG_PORT: (LOCALHOST, None)},
+            port_bindings={PG_PORT: [(host_ip, None) for host_ip in host_ips]},
             tmpfs=[postgresql_data_path],
         ),
         environment={
@@ -60,13 +57,48 @@ def run_pg(image: str, ready_timeout: float = 30.0) -> Generator[PG, None, None]
         },
         command=(
             "-c fsync=off -c full_page_writes=off -c synchronous_commit=off "
-            f"-c bgwriter_lru_maxpages=0 -c jit=off -c cluster_name={container_name}"
+            f"-c bgwriter_lru_maxpages=0 -c jit=off -c cluster_name={name}"
         ),
-    )
+    )["Id"]
+    try:
+        docker_client.start(container=container_id)
+    except BaseException:
+        _remove_container(docker_client, container_id)
+        raise
+    return container_id
+
+
+def _remove_container(docker_client: docker.APIClient, container_id: str) -> None:
+    # Force, and one call: a container that never started cannot be killed, and a teardown that
+    # raises on that hides whatever went wrong with the start.
+    docker_client.remove_container(container_id, v=True, force=True)
+
+
+@contextlib.contextmanager
+def run_pg(image: str, ready_timeout: float = 30.0) -> Generator[PG, None, None]:
+    docker_host = resolve_docker_host()
+    docker_client = docker.APIClient(base_url=docker_host, version="auto")
+    try:
+        docker_client.inspect_image(image)
+    except docker.errors.ImageNotFound:
+        docker_client.pull(image)
+
+    container_name = f"pytest-pg-{uuid.uuid4()}"
+    password = str(uuid.uuid4())
+
+    vm_address = colima_vm_address(docker_host)
+    if vm_address is None:
+        container_id = _start_container(docker_client, image, container_name, password, [LOCALHOST])
+    else:
+        try:
+            container_id = _start_container(docker_client, image, container_name, password, [LOCALHOST, vm_address])
+        except docker.errors.APIError:
+            # Docker refuses to start a container on an address the VM does not have.
+            vm_address = None
+            container_id = _start_container(docker_client, image, container_name, password, [LOCALHOST])
 
     try:
-        docker_client.start(container=container["Id"])
-        port = published_port(docker_client, container["Id"], PG_PORT)
+        port = published_port(docker_client, container_id, LOCALHOST, PG_PORT)
 
         started_at = time.monotonic()
 
@@ -82,19 +114,20 @@ def run_pg(image: str, ready_timeout: float = 30.0) -> Generator[PG, None, None]
 
             time.sleep(0.05)
         else:
-            container_logs = docker_client.logs(container["Id"]).decode()
+            container_logs = docker_client.logs(container_id).decode()
             pytest.fail(f"Failed to start postgres using {image} in {ready_timeout} seconds: {container_logs}")
 
         host, target_port = resolve_endpoint(
             docker_host=docker_host,
             docker_client=docker_client,
-            container_id=container["Id"],
+            container_id=container_id,
             expected_cluster_name=container_name,
             fallback_host=LOCALHOST,
             fallback_port=port,
             database=DEFAULT_PG_DATABASE,
             user=DEFAULT_PG_USER,
             password=password,
+            vm_address=vm_address,
             container_port=PG_PORT,
         )
 
@@ -106,9 +139,7 @@ def run_pg(image: str, ready_timeout: float = 30.0) -> Generator[PG, None, None]
             database=DEFAULT_PG_DATABASE,
         )
     finally:
-        # Force, and one call: a container that never started cannot be killed, and a teardown that
-        # raises on that hides whatever went wrong with the start.
-        docker_client.remove_container(container["Id"], v=True, force=True)
+        _remove_container(docker_client, container_id)
 
 
 @pytest.fixture(scope="session")

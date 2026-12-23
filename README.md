@@ -106,9 +106,14 @@ some setups they take longer than the query itself, so `PG.host` and `PG.port` p
 
 | Where | Connects to |
 |---|---|
+| macOS with colima and `network.address: true` | the address of the colima VM |
 | WSL 2 | the container's own address |
 | everywhere else | `127.0.0.1` |
 
 There is nothing to configure. `pytest-pg` first checks that the address answers and belongs to the
 container it has just started, and uses `127.0.0.1` when it does not. The check needs asyncpg, psycopg2
 or psycopg3 to be installed.
+
+To turn this on in colima, set `network.address: true` in the profile's `colima.yaml` (`colima start --edit`)
+and restart it. macOS also has to let your terminal or IDE into the local network: System Settings →
+Privacy & Security → Local Network. Run pytest with `--log-cli-level=INFO` to see which address was chosen.

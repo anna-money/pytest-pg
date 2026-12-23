@@ -1,7 +1,9 @@
 import asyncio
+import pathlib
 import subprocess
 import sys
 import types
+from collections.abc import Generator
 from typing import Any
 from unittest import mock
 
@@ -21,6 +23,7 @@ from pytest_pg.utils import (
     _get_dummy_is_postgresql_ready,  # pyright: ignore[reportPrivateUsage]
     _try_get_is_postgres_ready_based_on_psycopg2,  # pyright: ignore[reportPrivateUsage]
     _try_get_is_postgres_ready_based_on_psycopg3,  # pyright: ignore[reportPrivateUsage]
+    colima_vm_address,
     container_ip,
     is_pg_ready,
     is_tcp_reachable,
@@ -32,6 +35,7 @@ from pytest_pg.utils import (
 )
 
 PASSWORD = "some-password"
+VM_ADDRESS = "192.168.64.2"
 
 
 def test_resolve_docker_host_returns_env_when_set(monkeypatch: Any) -> None:
@@ -103,7 +107,26 @@ def test_published_port_reads_what_docker_bound() -> None:
         "NetworkSettings": {"Ports": {"5432/tcp": [{"HostIp": "127.0.0.1", "HostPort": "54321"}]}}
     }
 
-    assert published_port(client, "container-id") == 54321
+    assert published_port(client, "container-id", LOCALHOST) == 54321
+
+
+def test_published_port_picks_the_port_of_the_given_address() -> None:
+    client = mock.Mock()
+    client.inspect_container.return_value = {
+        "NetworkSettings": {
+            "Ports": {
+                "5432/tcp": [
+                    {"HostIp": VM_ADDRESS, "HostPort": "54322"},
+                    {"HostIp": LOCALHOST, "HostPort": "54321"},
+                ]
+            }
+        }
+    }
+
+    assert published_port(client, "container-id", LOCALHOST) == 54321
+    assert published_port(client, "container-id", VM_ADDRESS) == 54322
+    with pytest.raises(RuntimeError):
+        published_port(client, "container-id", "192.168.64.99")
 
 
 def test_published_port_fails_loudly_when_nothing_was_bound() -> None:
@@ -111,7 +134,7 @@ def test_published_port_fails_loudly_when_nothing_was_bound() -> None:
     client.inspect_container.return_value = {"NetworkSettings": {"Ports": {"5432/tcp": None}}}
 
     with pytest.raises(RuntimeError):
-        published_port(client, "container-id")
+        published_port(client, "container-id", LOCALHOST)
 
 
 def test_container_ip_reads_top_level_ip() -> None:
@@ -744,6 +767,7 @@ def test_run_pg_hands_out_the_resolved_endpoint() -> None:
     with (
         mock.patch("pytest_pg.fixtures.resolve_docker_host", return_value="unix:///var/run/docker.sock"),
         mock.patch("pytest_pg.fixtures.docker.APIClient", return_value=client),
+        mock.patch("pytest_pg.fixtures.colima_vm_address", return_value=None),
         mock.patch("pytest_pg.fixtures.published_port", return_value=54321),
         mock.patch("pytest_pg.fixtures.is_pg_ready", return_value=True),
         mock.patch("pytest_pg.fixtures.resolve_endpoint", return_value=("172.17.0.2", PG_PORT)) as mock_resolve,
@@ -772,6 +796,137 @@ def test_run_pg_hands_out_the_resolved_endpoint() -> None:
         database=DEFAULT_PG_DATABASE,
         user=DEFAULT_PG_USER,
         password=password,
+        vm_address=None,
         container_port=PG_PORT,
     )
     client.remove_container.assert_called_once_with("cid-123", v=True, force=True)
+
+
+@pytest.fixture
+def colima_socket(tmp_path: pathlib.Path) -> Generator[str, None, None]:
+    profile_dir = tmp_path / "work"
+    profile_dir.mkdir()
+    (profile_dir / "colima.yaml").touch()
+    colima_vm_address.cache_clear()
+    with mock.patch("pytest_pg.utils.sys.platform", "darwin"):
+        yield f"unix://{profile_dir}/docker.sock"
+    colima_vm_address.cache_clear()
+
+
+def _colima_list(stdout: str) -> Any:
+    completed = subprocess.CompletedProcess(args=[], returncode=0, stdout=stdout, stderr="")
+    return mock.patch("pytest_pg.utils.subprocess.run", return_value=completed)
+
+
+def test_colima_vm_address_asks_colima_once_about_the_profile_of_the_socket(colima_socket: str) -> None:
+    with _colima_list(f'{{"name":"work","status":"Running","address":"{VM_ADDRESS}"}}\n') as run:
+        assert colima_vm_address(colima_socket) == VM_ADDRESS
+        assert colima_vm_address(colima_socket) == VM_ADDRESS
+    run.assert_called_once()
+    assert run.call_args.args[0] == ["colima", "list", "work", "--json"]
+
+
+def test_colima_vm_address_follows_a_symlink_to_the_socket(colima_socket: str, tmp_path: pathlib.Path) -> None:
+    link = tmp_path / "docker.sock"
+    link.symlink_to(colima_socket.removeprefix("unix://"))
+    with _colima_list(f'{{"address":"{VM_ADDRESS}"}}'):
+        assert colima_vm_address(f"unix://{link}") == VM_ADDRESS
+
+
+@pytest.mark.parametrize("stdout", ['{"name":"work","status":"Running"}', "", "not json"])
+def test_colima_vm_address_is_none_when_colima_reports_none(colima_socket: str, stdout: str) -> None:
+    with _colima_list(stdout):
+        assert colima_vm_address(colima_socket) is None
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        FileNotFoundError("colima"),
+        subprocess.CalledProcessError(returncode=1, cmd=["colima"]),
+        subprocess.TimeoutExpired(cmd=["colima"], timeout=5),
+    ],
+)
+def test_colima_vm_address_is_none_when_colima_fails(colima_socket: str, error: Exception) -> None:
+    with mock.patch("pytest_pg.utils.subprocess.run", side_effect=error):
+        assert colima_vm_address(colima_socket) is None
+
+
+@pytest.mark.parametrize("docker_host", [None, "tcp://remote:2375", "unix:///var/run/docker.sock"])
+def test_colima_vm_address_does_not_ask_colima_about_other_daemons(colima_socket: str, docker_host: str | None) -> None:
+    with mock.patch("pytest_pg.utils.subprocess.run") as run:
+        assert colima_vm_address(docker_host) is None
+    run.assert_not_called()
+
+
+def test_colima_vm_address_does_not_ask_colima_outside_macos(colima_socket: str) -> None:
+    with (
+        mock.patch("pytest_pg.utils.sys.platform", "linux"),
+        mock.patch("pytest_pg.utils.subprocess.run") as run,
+    ):
+        assert colima_vm_address(colima_socket) is None
+    run.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("tcp_reachable", "pg_ready", "expected"),
+    [
+        (True, True, (VM_ADDRESS, 54322)),
+        (True, False, (LOCALHOST, 54321)),
+        (False, True, (LOCALHOST, 54321)),
+    ],
+)
+def test_resolve_endpoint_uses_the_vm_address_only_when_verified(
+    tcp_reachable: bool, pg_ready: bool, expected: tuple[str, int]
+) -> None:
+    client = mock.Mock()
+    client.inspect_container.return_value = {
+        "NetworkSettings": {"Ports": {"5432/tcp": [{"HostIp": VM_ADDRESS, "HostPort": "54322"}]}}
+    }
+    with (
+        mock.patch("pytest_pg.utils.is_tcp_reachable", return_value=tcp_reachable),
+        mock.patch("pytest_pg.utils.is_pg_ready", return_value=pg_ready) as is_ready,
+    ):
+        assert (
+            resolve_endpoint(
+                docker_host="unix:///Users/me/.colima/default/docker.sock",
+                docker_client=client,
+                container_id="cid",
+                expected_cluster_name="pytest-pg-test",
+                fallback_host=LOCALHOST,
+                fallback_port=54321,
+                database=DEFAULT_PG_DATABASE,
+                user=DEFAULT_PG_USER,
+                password=PASSWORD,
+                vm_address=VM_ADDRESS,
+                container_port=PG_PORT,
+            )
+            == expected
+        )
+    if tcp_reachable:
+        assert is_ready.call_args.kwargs["expected_cluster_name"] == "pytest-pg-test"
+
+
+def test_run_pg_starts_again_without_a_vm_address_docker_cannot_bind() -> None:
+    client = mock.Mock()
+    client.create_container.side_effect = [{"Id": "cid-1"}, {"Id": "cid-2"}]
+    client.start.side_effect = [docker.errors.APIError("cannot assign requested address"), None]
+    client.inspect_container.return_value = {
+        "NetworkSettings": {"Ports": {"5432/tcp": [{"HostIp": LOCALHOST, "HostPort": "54321"}]}}
+    }
+
+    with (
+        mock.patch("pytest_pg.fixtures.resolve_docker_host", return_value="unix:///colima/default/docker.sock"),
+        mock.patch("pytest_pg.fixtures.docker.APIClient", return_value=client),
+        mock.patch("pytest_pg.fixtures.colima_vm_address", return_value=VM_ADDRESS),
+        mock.patch("pytest_pg.fixtures.is_pg_ready", return_value=True),
+        run_pg("postgres:17") as pg_instance,
+    ):
+        assert (pg_instance.host, pg_instance.port) == (LOCALHOST, 54321)
+        client.remove_container.assert_called_once_with("cid-1", v=True, force=True)
+
+    assert [call.kwargs["port_bindings"] for call in client.create_host_config.call_args_list] == [
+        {PG_PORT: [(LOCALHOST, None), (VM_ADDRESS, None)]},
+        {PG_PORT: [(LOCALHOST, None)]},
+    ]
+    assert client.remove_container.call_args_list[1:] == [mock.call("cid-2", v=True, force=True)]
