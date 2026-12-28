@@ -1,0 +1,123 @@
+name: Image
+
+on:
+  push:
+    branches:
+      - master
+    paths:
+      - image/Dockerfile
+      - .github/workflows/image.yml
+  pull_request:
+    branches:
+      - master
+    paths:
+      - image/Dockerfile
+      - .github/workflows/image.yml
+  # GitHub stops the schedule after 60 days without commits. To resume it, enable the workflow in the Actions tab.
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: image-${{ github.ref }}
+
+env:
+  # The name on Docker Hub, such as "account/pytest-pg". Nothing is pushed until it and both secrets are set.
+  DOCKERHUB_IMAGE: ${{ vars.DOCKERHUB_IMAGE }}
+
+jobs:
+  build:
+    name: Build and test
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    outputs:
+      publish: ${{ steps.publish.outputs.enabled }}
+
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+
+    steps:
+    - uses: actions/checkout@v6
+      with:
+        fetch-depth: 0
+    - uses: astral-sh/setup-uv@v7
+    - name: Build
+      run: |
+        docker pull postgres:18
+        official_env() { docker inspect postgres:18 | jq -r --arg name "$1=" '.[0].Config.Env[] | select(startswith($name))'; }
+        docker build --provenance=false --build-arg "$(official_env GOSU_VERSION)" --build-arg "$(official_env PG_VERSION)" -t pytest-pg:18 image
+    - name: Compare the settings with the official image
+      # Docker itself sets ArgsEscaped and turns an empty WorkingDir into "/", neither changes how the image works.
+      run: |
+        settings() { docker inspect "$1" | jq -S '.[0].Config | .Env |= sort | del(.ArgsEscaped, .WorkingDir)'; }
+        settings postgres:18 > official.json
+        settings pytest-pg:18 > slim.json
+        diff official.json slim.json
+    - name: Check that every program finds its libraries
+      run: |
+        docker run --rm pytest-pg:18 find /usr/bin /usr/sbin /usr/lib /usr/local -type f -exec ldd {} + > libraries.txt 2>/dev/null || true
+        grep -q libicudata libraries.txt
+        ! grep "not found" libraries.txt
+    - name: Check that every extension can be created
+      run: |
+        docker run -d --name extensions -e POSTGRES_PASSWORD=test pytest-pg:18
+        timeout 60 bash -c 'until docker exec extensions pg_isready -h 127.0.0.1; do sleep 1; done'
+        docker exec -i extensions psql -U postgres -v ON_ERROR_STOP=1 <<< \
+          "SELECT format('CREATE EXTENSION IF NOT EXISTS %I CASCADE', name) FROM pg_available_extensions \gexec"
+    - run: make deps
+    - run: uv run pytest -vv -o pg_docker_image_name=pytest-pg tests/test_pg.py::test_pg_18
+    - name: Check whether the image can be pushed
+      id: publish
+      env:
+        ENABLED: ${{ github.ref == 'refs/heads/master' && vars.DOCKERHUB_IMAGE != '' && secrets.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != '' }}
+      run: echo "enabled=$ENABLED" | tee -a "$GITHUB_OUTPUT"
+    - name: Save the image
+      if: steps.publish.outputs.enabled == 'true'
+      run: |
+        docker tag pytest-pg:18 localhost:5000/pytest-pg:${{ matrix.arch }}
+        docker save localhost:5000/pytest-pg:${{ matrix.arch }} | gzip > image.tar.gz
+    - uses: actions/upload-artifact@v7
+      if: steps.publish.outputs.enabled == 'true'
+      with:
+        name: image-${{ matrix.arch }}
+        path: image.tar.gz
+        retention-days: 1
+
+  publish:
+    name: Publish
+    runs-on: ubuntu-24.04
+    needs: build
+    if: needs.build.outputs.publish == 'true'
+    timeout-minutes: 15
+    permissions: {}
+
+    # The images of both architectures meet here first, so Docker Hub gets only the final tags.
+    services:
+      registry:
+        image: registry:3
+        ports:
+          - 5000:5000
+
+    steps:
+    - uses: actions/download-artifact@v8
+    - uses: docker/login-action@v4
+      with:
+        username: ${{ secrets.DOCKERHUB_USERNAME }}
+        password: ${{ secrets.DOCKERHUB_TOKEN }}
+    - name: Push
+      run: |
+        for arch in amd64 arm64; do
+          docker load -i "image-$arch/image.tar.gz"
+          docker push "localhost:5000/pytest-pg:$arch"
+        done
+        version=$(docker run --rm localhost:5000/pytest-pg:amd64 postgres --version | awk '{print $3}')
+        docker buildx imagetools create -t "$DOCKERHUB_IMAGE:18" -t "$DOCKERHUB_IMAGE:$version" \
+          localhost:5000/pytest-pg:amd64 localhost:5000/pytest-pg:arm64

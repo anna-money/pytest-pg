@@ -99,6 +99,24 @@ pg_docker_image_name = "eu.gcr.io/anna-money/postgres"
 ```
 
 
+# Smaller image
+
+`<docker-hub-account>/pytest-pg` is the official `postgres:18` image without what tests do not need: JIT, which
+`pytest-pg` turns off anyway, Perl, systemd, translations and package managers. The download is 57 MB instead of
+169 MB. PostgreSQL itself, its extensions, the locale and the sort order are the same. To use it:
+
+```toml
+[tool.pytest.ini_options]
+pg_docker_image_name = "<docker-hub-account>/pytest-pg"
+```
+
+The tags are `18` and the exact version, for example `18.7`, so only the `pg_18` fixture works with it. The image
+is built for amd64 and arm64 and is updated weekly.
+
+It is for tests only, do not run it in production. Nothing can be installed into it with `apt`: if you need PL/Perl
+or extensions that are not a part of PostgreSQL, such as PostGIS, stay with the official image.
+
+
 # Faster connections
 
 A query to a port published on `127.0.0.1` passes through extra processes on its way to PostgreSQL. In
