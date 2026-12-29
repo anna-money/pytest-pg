@@ -1,0 +1,6 @@
+name: Pull the PostgreSQL image for pytest-pg
+description: Pulls the image of the `pg` fixture in the background, as set in pyproject.toml
+
+runs:
+  using: node24
+  main: index.js
