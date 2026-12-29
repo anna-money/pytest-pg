@@ -97,6 +97,13 @@ pg_version = "18"
 
 The `pg_NN` fixtures do not depend on this setting.
 
+A fresh CI runner has to pull the image first. In GitHub Actions, start that right after the checkout (and the
+login, if your registry needs one), so that it runs while the job installs the dependencies:
+
+```yaml
+- uses: anna-money/pytest-pg/prefetch@v0.0.32
+```
+
 
 # Using a custom registry
 
