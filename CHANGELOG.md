@@ -1,6 +1,7 @@
 ## Unreleased
 
 * `pg_version` ini option: the PostgreSQL version of the `pg` fixture, `latest` by default
+* `anna-money/pytest-pg/prefetch` GitHub action: pull the image of the `pg` fixture in the background while the job installs the dependencies
 
 
 ## v0.0.31 (2026-12-23)
