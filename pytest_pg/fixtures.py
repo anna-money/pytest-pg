@@ -161,7 +161,8 @@ def run_pg(image: str, ready_timeout: float = 30.0) -> Generator[PG, None, None]
 
 @pytest.fixture(scope="session")
 def pg(pytestconfig: pytest.Config) -> Generator[PG, None, None]:
-    with run_pg(resolve_image(str(pytestconfig.getini("pg_docker_image_name")), "latest")) as pg:
+    image = resolve_image(str(pytestconfig.getini("pg_docker_image_name")), str(pytestconfig.getini("pg_version")))
+    with run_pg(image) as pg:
         yield pg
 
 

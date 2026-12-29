@@ -26,6 +26,11 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         default="postgres",
     )
     parser.addini(
+        "pg_version",
+        help="PostgreSQL version of the `pg` fixture: any tag of the image, such as 18 or 18-alpine.",
+        default="latest",
+    )
+    parser.addini(
         "pg_direct_connection",
         type="bool",
         help="Where 127.0.0.1 is slow (colima, WSL 2), connect to PostgreSQL past the port forwarding.",
