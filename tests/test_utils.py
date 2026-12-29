@@ -802,6 +802,25 @@ def test_run_pg_hands_out_the_resolved_endpoint() -> None:
     client.remove_container.assert_called_once_with("cid-123", v=True, force=True)
 
 
+def test_run_pg_does_not_need_the_local_port_when_the_direct_address_answers() -> None:
+    client = mock.Mock()
+    client.create_container.return_value = {"Id": "cid-123"}
+
+    with (
+        mock.patch("pytest_pg.fixtures.resolve_docker_host", return_value="unix:///colima/default/docker.sock"),
+        mock.patch("pytest_pg.fixtures.docker.APIClient", return_value=client),
+        mock.patch("pytest_pg.fixtures.colima_vm_address", return_value=VM_ADDRESS),
+        mock.patch("pytest_pg.fixtures.published_port", return_value=54321),
+        mock.patch("pytest_pg.fixtures.is_pg_ready", return_value=False),
+        mock.patch(
+            "pytest_pg.fixtures.resolve_endpoint",
+            side_effect=[(LOCALHOST, 54321), (VM_ADDRESS, 54322)],
+        ),
+        run_pg("postgres:17", ready_timeout=5) as pg,
+    ):
+        assert (pg.host, pg.port) == (VM_ADDRESS, 54322)
+
+
 @pytest.fixture
 def colima_socket(tmp_path: pathlib.Path) -> Generator[str, None, None]:
     profile_dir = tmp_path / "work"

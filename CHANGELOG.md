@@ -1,3 +1,8 @@
+## v0.0.33 (2026-12-30)
+
+* On colima, no longer fail with "Failed to start postgres" when colima did not forward the port of `127.0.0.1` but the direct address answers
+
+
 ## v0.0.32 (2026-12-29)
 
 * `pg_version` ini option: the PostgreSQL version of the `pg` fixture, `latest` by default
