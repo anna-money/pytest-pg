@@ -67,6 +67,34 @@ def test_pg_18(pg_18: pytest_pg.PG) -> None:
     _assert_pg_connects(pg_18)
 
 
+def test_pg_version_sets_the_version_of_pg(pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch) -> None:
+    # pytester points HOME to an empty directory, where docker and colima do not find their configs.
+    monkeypatch.setenv("HOME", HOME)
+    pytester.makepyprojecttoml("""
+        [tool.pytest.ini_options]
+        pg_version = "16"
+    """)
+    pytester.makepyfile("""
+        import asyncio
+
+        import asyncpg
+
+        async def server_version(pg):
+            connection = await asyncpg.connect(
+                host=pg.host, port=pg.port, user=pg.user, password=pg.password, database=pg.database
+            )
+            try:
+                return connection.get_server_version().major
+            finally:
+                await connection.close()
+
+        def test_version(pg):
+            assert asyncio.run(server_version(pg)) == 16
+    """)
+
+    pytester.runpytest_subprocess().assert_outcomes(passed=1)
+
+
 def test_every_container_has_its_own_password(pg_17: pytest_pg.PG, pg_18: pytest_pg.PG) -> None:
     assert pg_17.password != pg_18.password
 

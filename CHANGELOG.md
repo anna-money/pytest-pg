@@ -1,3 +1,8 @@
+## Unreleased
+
+* `pg_version` ini option: the PostgreSQL version of the `pg` fixture, `latest` by default
+
+
 ## v0.0.31 (2026-12-23)
 
 * On macOS with colima (`network.address: true`) and under WSL 2, connect past the slow port forwarding: `PG.host` is then the address of the VM or the container instead of `127.0.0.1` (`pg_direct_connection = false` to opt out)

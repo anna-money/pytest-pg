@@ -22,7 +22,7 @@ To speed up tests, pytest-pg does the following tweaks:
 
 You can use the following fixtures:
 
-* `pg` – the latest PostgreSQL image available
+* `pg` – the version set in [`pg_version`](#choosing-the-version), by default the latest PostgreSQL image available
 * `pg_14` – PostgreSQL 14
 * `pg_15` – PostgreSQL 15
 * `pg_16` – PostgreSQL 16
@@ -85,13 +85,26 @@ def postgres_env_vars(pg_18: pytest_pg.PG) -> Generator[None]:
 ```
 
 
+# Choosing the version
+
+Set the version of the `pg` fixture in `pyproject.toml`, so that the tests do not have to name it. Any tag of
+the image works, such as `18` or `18-alpine`:
+
+```toml
+[tool.pytest.ini_options]
+pg_version = "18"
+```
+
+The `pg_NN` fixtures do not depend on this setting.
+
+
 # Using a custom registry
 
 By default the built-in fixtures pull `postgres:<version>` from Docker Hub. To pull from a mirror
 instead (for example, to avoid Docker Hub rate limits), set the base image in `pyproject.toml`. The
 fixtures append the version tag to it, so the mirror must carry the matching tags: `<base>:14` …
 `<base>:18` for the versioned fixtures, and `<base>:latest` for the `pg` fixture. Mirrors of pinned
-versions often omit `latest`; if yours does, use a versioned `pg_NN` fixture instead of `pg`.
+versions often omit `latest`; if yours does, set `pg_version` or use a versioned `pg_NN` fixture instead of `pg`.
 
 ```toml
 [tool.pytest.ini_options]
