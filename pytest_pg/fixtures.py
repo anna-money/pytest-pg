@@ -108,35 +108,38 @@ def run_pg(image: str, ready_timeout: float = 30.0) -> Generator[PG, None, None]
         started_at = time.monotonic()
 
         while time.monotonic() - started_at < ready_timeout:
-            if is_pg_ready(
+            is_local_port_ready = is_pg_ready(
                 host=LOCALHOST,
                 port=port,
                 database=DEFAULT_PG_DATABASE,
                 user=DEFAULT_PG_USER,
                 password=password,
-            ):
+            )
+
+            host, target_port = LOCALHOST, port
+            # In every round: colima sometimes fails to forward a port of 127.0.0.1 and does not try again.
+            if settings.direct_connection:
+                host, target_port = resolve_endpoint(
+                    docker_host=docker_host,
+                    docker_client=docker_client,
+                    container_id=container_id,
+                    expected_cluster_name=container_name,
+                    fallback_host=LOCALHOST,
+                    fallback_port=port,
+                    database=DEFAULT_PG_DATABASE,
+                    user=DEFAULT_PG_USER,
+                    password=password,
+                    vm_address=vm_address,
+                    container_port=PG_PORT,
+                )
+
+            if is_local_port_ready or host != LOCALHOST:
                 break
 
             time.sleep(0.05)
         else:
             container_logs = docker_client.logs(container_id).decode()
             pytest.fail(f"Failed to start postgres using {image} in {ready_timeout} seconds: {container_logs}")
-
-        host, target_port = LOCALHOST, port
-        if settings.direct_connection:
-            host, target_port = resolve_endpoint(
-                docker_host=docker_host,
-                docker_client=docker_client,
-                container_id=container_id,
-                expected_cluster_name=container_name,
-                fallback_host=LOCALHOST,
-                fallback_port=port,
-                database=DEFAULT_PG_DATABASE,
-                user=DEFAULT_PG_USER,
-                password=password,
-                vm_address=vm_address,
-                container_port=PG_PORT,
-            )
 
         # The password protects a throwaway database, so it is fine to show it for debugging.
         logger.info(

@@ -239,7 +239,7 @@ def resolve_endpoint(
     ):
         return host, port
 
-    logger.info("Cannot connect directly: PostgreSQL does not answer at %s:%s", host, port)
+    logger.debug("Cannot connect directly: PostgreSQL does not answer at %s:%s", host, port)
     return fallback
 
 
