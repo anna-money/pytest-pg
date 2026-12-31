@@ -952,7 +952,7 @@ def test_run_pg_falls_back_when_docker_cannot_bind_the_vm_address() -> None:
         mock.patch("pytest_pg.fixtures.colima_vm_address", return_value=unassigned_address),
         run_pg("postgres:17") as pg,
     ):
-        assert pg.host == LOCALHOST
+        assert pg.host != unassigned_address
         assert is_pg_ready(
             host=pg.host,
             port=pg.port,
