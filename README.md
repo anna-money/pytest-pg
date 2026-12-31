@@ -127,7 +127,7 @@ some setups they take longer than the query itself, so `PG.host` and `PG.port` p
 | Where | Connects to |
 |---|---|
 | macOS with colima and `network.address: true` | the address of the colima VM |
-| WSL 2 | the container's own address |
+| Linux, including CI and WSL 2 | the container's own address |
 | everywhere else | `127.0.0.1` |
 
 This is on by default. `pytest-pg` first checks that the address answers and belongs to the

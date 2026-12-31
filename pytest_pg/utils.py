@@ -4,7 +4,6 @@ import json
 import logging
 import os
 import pathlib
-import platform
 import shutil
 import socket
 import subprocess
@@ -160,11 +159,6 @@ def is_tcp_reachable(host: str, port: int, timeout: float = 0.1) -> bool:
         return False
 
 
-def is_wsl() -> bool:
-    # Microsoft names its kernels like "6.6.87.2-microsoft-standard-WSL2".
-    return "microsoft" in platform.release().lower()
-
-
 @functools.cache
 def colima_vm_address(docker_host: str | None) -> str | None:
     """The address of the colima VM the Docker daemon runs in, if the Mac can reach it directly.
@@ -215,9 +209,8 @@ def resolve_endpoint(
     try:
         if vm_address is not None:
             host, port = vm_address, published_port(docker_client, container_id, vm_address, container_port)
-        # docker-proxy is slow enough to matter only under WSL: on other Linux machines, CI included, going
-        # around it saves a few percent of a test run, which is not worth handing out an unusual address.
-        elif is_wsl() and is_local_daemon:
+        # A port published on 127.0.0.1 is served by docker-proxy, a process that copies every packet.
+        elif sys.platform == "linux" and is_local_daemon:
             host, port = container_ip(docker_client, container_id), container_port
         else:
             return fallback

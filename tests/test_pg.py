@@ -4,7 +4,6 @@ import logging
 import pathlib
 import sys
 from typing import Any
-from unittest import mock
 
 import asyncpg
 import pytest
@@ -12,7 +11,6 @@ import pytest
 import pytest_pg
 
 HOME = str(pathlib.Path.home())
-WSL_KERNEL = "6.6.87.2-microsoft-standard-WSL2"
 
 
 async def _connect(pg: pytest_pg.PG) -> Any:
@@ -106,8 +104,8 @@ def test_run_pg_logs_the_url_of_the_database(caplog: pytest.LogCaptureFixture) -
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="container addresses are reachable only on Linux")
-def test_run_pg_connects_past_docker_proxy_under_wsl() -> None:
-    with mock.patch("platform.release", return_value=WSL_KERNEL), pytest_pg.run_pg("postgres:17") as pg:
+def test_run_pg_connects_past_docker_proxy_on_linux() -> None:
+    with pytest_pg.run_pg("postgres:17") as pg:
         assert pg.host != "127.0.0.1"
         assert pg.port == 5432
         _assert_pg_connects(pg)
@@ -117,12 +115,8 @@ def test_direct_connection_can_be_turned_off(pytester: pytest.Pytester, monkeypa
     # pytester points HOME to an empty directory, where docker and colima do not find their configs.
     monkeypatch.setenv("HOME", HOME)
     pytester.makeini("[pytest]\npg_direct_connection = false")
-    pytester.makeconftest(f"""
-        import platform
-
+    pytester.makeconftest("""
         import pytest_pg
-
-        platform.release = lambda: "{WSL_KERNEL}"
 
         def pytest_configure(config):
             with pytest_pg.run_pg("postgres:17") as pg:

@@ -33,7 +33,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addini(
         "pg_direct_connection",
         type="bool",
-        help="Where 127.0.0.1 is slow (colima, WSL 2), connect to PostgreSQL past the port forwarding.",
+        help="Where 127.0.0.1 is slow (Linux, colima), connect to PostgreSQL past the port forwarding.",
         default=True,
     )
 
