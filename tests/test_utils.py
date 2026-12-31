@@ -27,7 +27,6 @@ from pytest_pg.utils import (
     container_ip,
     is_pg_ready,
     is_tcp_reachable,
-    is_wsl,
     published_port,
     resolve_docker_host,
     resolve_endpoint,
@@ -173,20 +172,6 @@ def test_container_ip_handles_non_dict_network_entries(network_settings: Any, ex
     client.inspect_container.return_value = {"NetworkSettings": network_settings}
 
     assert container_ip(client, "container-id") == expected
-
-
-@pytest.mark.parametrize(
-    ("release", "expected"),
-    [
-        ("6.6.87.2-microsoft-standard-WSL2", True),
-        ("5.15.0-Microsoft-custom", True),
-        ("6.8.0-100-generic", False),
-        ("27.3.0", False),
-    ],
-)
-def test_is_wsl_reads_the_kernel_name(release: str, expected: bool) -> None:
-    with mock.patch("pytest_pg.utils.platform.release", return_value=release):
-        assert is_wsl() is expected
 
 
 def test_is_tcp_reachable_returns_true_on_connect() -> None:
@@ -591,7 +576,7 @@ def test_psycopg3_is_pg_ready_closes_connection_on_query_error(monkeypatch: pyte
 def test_resolve_endpoint_prefers_reachable_container_ip(docker_host: str | None) -> None:
     client = mock.Mock()
     with (
-        mock.patch("pytest_pg.utils.is_wsl", return_value=True),
+        mock.patch("pytest_pg.utils.sys.platform", "linux"),
         mock.patch("pytest_pg.utils.container_ip", return_value="172.17.0.2") as get_ip,
         mock.patch("pytest_pg.utils.is_tcp_reachable", return_value=True) as tcp_reachable,
         mock.patch("pytest_pg.utils.is_pg_ready", return_value=True) as pg_ready,
@@ -620,10 +605,10 @@ def test_resolve_endpoint_prefers_reachable_container_ip(docker_host: str | None
     )
 
 
-def test_resolve_endpoint_skips_container_ip_outside_wsl() -> None:
+def test_resolve_endpoint_skips_container_ip_outside_linux() -> None:
     client = mock.Mock()
     with (
-        mock.patch("pytest_pg.utils.is_wsl", return_value=False),
+        mock.patch("pytest_pg.utils.sys.platform", "darwin"),
         mock.patch("pytest_pg.utils.container_ip") as get_ip,
     ):
         assert resolve_endpoint(
@@ -645,7 +630,7 @@ def test_resolve_endpoint_skips_container_ip_outside_wsl() -> None:
 def test_resolve_endpoint_skips_container_ip_for_remote_docker_host(docker_host: str) -> None:
     client = mock.Mock()
     with (
-        mock.patch("pytest_pg.utils.is_wsl", return_value=True),
+        mock.patch("pytest_pg.utils.sys.platform", "linux"),
         mock.patch("pytest_pg.utils.container_ip") as get_ip,
     ):
         assert resolve_endpoint(
@@ -666,7 +651,7 @@ def test_resolve_endpoint_skips_container_ip_for_remote_docker_host(docker_host:
 def test_resolve_endpoint_falls_back_when_container_ip_is_none() -> None:
     client = mock.Mock()
     with (
-        mock.patch("pytest_pg.utils.is_wsl", return_value=True),
+        mock.patch("pytest_pg.utils.sys.platform", "linux"),
         mock.patch("pytest_pg.utils.container_ip", return_value=None),
         mock.patch("pytest_pg.utils.is_tcp_reachable") as tcp_reachable,
         mock.patch("pytest_pg.utils.is_pg_ready") as ready,
@@ -694,7 +679,7 @@ def test_resolve_endpoint_falls_back_when_container_ip_is_none() -> None:
 def test_resolve_endpoint_falls_back_on_container_ip_error(error: Exception) -> None:
     client = mock.Mock()
     with (
-        mock.patch("pytest_pg.utils.is_wsl", return_value=True),
+        mock.patch("pytest_pg.utils.sys.platform", "linux"),
         mock.patch("pytest_pg.utils.container_ip", side_effect=error),
         mock.patch("pytest_pg.utils.is_tcp_reachable") as tcp_reachable,
         mock.patch("pytest_pg.utils.is_pg_ready") as ready,
@@ -718,7 +703,7 @@ def test_resolve_endpoint_falls_back_on_container_ip_error(error: Exception) -> 
 def test_resolve_endpoint_falls_back_when_container_ip_unreachable() -> None:
     client = mock.Mock()
     with (
-        mock.patch("pytest_pg.utils.is_wsl", return_value=True),
+        mock.patch("pytest_pg.utils.sys.platform", "linux"),
         mock.patch("pytest_pg.utils.container_ip", return_value="172.17.0.2"),
         mock.patch("pytest_pg.utils.is_tcp_reachable", return_value=False),
         mock.patch("pytest_pg.utils.is_pg_ready") as ready,
@@ -741,7 +726,7 @@ def test_resolve_endpoint_falls_back_when_container_ip_unreachable() -> None:
 def test_resolve_endpoint_falls_back_when_pg_not_ready_on_container_ip() -> None:
     client = mock.Mock()
     with (
-        mock.patch("pytest_pg.utils.is_wsl", return_value=True),
+        mock.patch("pytest_pg.utils.sys.platform", "linux"),
         mock.patch("pytest_pg.utils.container_ip", return_value="172.17.0.2"),
         mock.patch("pytest_pg.utils.is_tcp_reachable", return_value=True),
         mock.patch("pytest_pg.utils.is_pg_ready", return_value=False),

@@ -1,3 +1,8 @@
+## v0.0.33 (2026-12-31)
+
+* On Linux, CI included, connect to the container directly, past the slow `docker-proxy`: `PG.host` is then the address of the container instead of `127.0.0.1`, as it already was under WSL 2 (`pg_direct_connection = false` to opt out)
+
+
 ## v0.0.32 (2026-12-29)
 
 * `pg_version` ini option: the PostgreSQL version of the `pg` fixture, `latest` by default
